@@ -1,11 +1,11 @@
-// Valkor Online — 60 FPS Chunk-Cached Pixel-Art Terrain & Animated World Props
+// Valkor Online — 60 FPS Grounded 32x32 3/4 Top-Down Autotiled World (Zero Levitation!)
 import { SPRITES } from './sprites.js';
 import { getLang } from './i18n.js';
 
-export const TILE = 40;
+export const TILE = 32;
 export const MAP_W = 80;
 export const MAP_H = 64;
-const CHUNK_TILES = 16; // 16x16 tiles = 640x640px per cached chunk (only 2-4 drawImage calls per frame!)
+const CHUNK_TILES = 16; // 16x16 tiles = 512x512px per cached chunk
 const CHUNK_PX = CHUNK_TILES * TILE;
 const CHUNKS_X = Math.ceil(MAP_W / CHUNK_TILES);
 const CHUNKS_Y = Math.ceil(MAP_H / CHUNK_TILES);
@@ -21,24 +21,20 @@ const SOLID = new Set([T.WALL, T.CRYSTAL, T.PILLAR, T.OBSIDIAN, T.VOID_WALL, T.P
 
 export const map = new Uint8Array(MAP_W * MAP_H);
 const chunkCanvases = new Map();
-const chunkProps = new Map(); // pre-indexed props per chunk so zero per-frame tile scan!
+const chunkProps = new Map();
 
+// Grounded 3/4 Top-Down Landmarks inside Boiler Keep (Burgo da Caldeira)
 const FIXED_PROPS = [
-  { tx: 15, ty: 26, sprite: 'brazier', sz: 46, light: 'fire' },
-  { tx: 18, ty: 26, sprite: 'brazier', sz: 46, light: 'fire' },
-  { tx: 15, ty: 38, sprite: 'brazier', sz: 46, light: 'fire' },
-  { tx: 18, ty: 38, sprite: 'brazier', sz: 46, light: 'fire' },
-  { tx: 10, ty: 30, sprite: 'brazier', sz: 46, light: 'fire' },
-  { tx: 23, ty: 30, sprite: 'brazier', sz: 46, light: 'fire' },
-  { tx: 12, ty: 31, sprite: 'well',    sz: 62, light: 'ichor' },
-  { tx: 21, ty: 31, sprite: 'forge',   sz: 64, light: 'fire' },
-  { tx: 12, ty: 36, sprite: 'crates',  sz: 54, light: null },
-  { tx: 21, ty: 36, sprite: 'crates',  sz: 54, light: null },
-  { tx: 16, ty: 27, sprite: 'obelisk', sz: 58, light: 'ichor' },
-  { tx: 13, ty: 20, sprite: 'turbine', sz: 78, light: null },
-  { tx: 21, ty: 16, sprite: 'turbine', sz: 78, light: null },
-  { tx: 32, ty: 27, sprite: 'turbine', sz: 82, light: null },
-  { tx: 56, ty: 27, sprite: 'turbine', sz: 84, light: null }
+  { tx: 15, ty: 26, sprite: 'prop_brazier', w: 32, h: 64, light: 'fire' },
+  { tx: 18, ty: 26, sprite: 'prop_brazier', w: 32, h: 64, light: 'fire' },
+  { tx: 15, ty: 38, sprite: 'prop_brazier', w: 32, h: 64, light: 'fire' },
+  { tx: 18, ty: 38, sprite: 'prop_brazier', w: 32, h: 64, light: 'fire' },
+  { tx: 10, ty: 30, sprite: 'prop_brazier', w: 32, h: 64, light: 'fire' },
+  { tx: 23, ty: 30, sprite: 'prop_brazier', w: 32, h: 64, light: 'fire' },
+  { tx: 12, ty: 31, sprite: 'prop_rune_rock', w: 32, h: 32, light: 'ichor' },
+  { tx: 12, ty: 36, sprite: 'prop_crates', w: 64, h: 32, light: null },
+  { tx: 20, ty: 36, sprite: 'prop_crates', w: 64, h: 32, light: null },
+  { tx: 16, ty: 27, sprite: 'prop_pillar', w: 32, h: 96, light: 'ichor' }
 ];
 
 export function invalidateTerrainChunks() {
@@ -57,6 +53,11 @@ export function getZone(x, y) {
   if (x >= 48 && y < 46) return { id: 'deep', name: en ? 'TURBINE CRYPT [11-15]' : 'CRIPTA TURB. [11-15]', safe: false, minLv: 11 };
   if (x >= 26 && y < 46) return { id: 'ruins', name: en ? 'HULL TRENCHES [6-10]' : 'VALAS CASCO [6-10]', safe: false, minLv: 6 };
   return { id: 'glade', name: en ? 'GIRDER WOODS [1-5]' : 'MATO VIGAS [1-5]', safe: false, minLv: 1 };
+}
+
+function tileAt(tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return T.WALL;
+  return map[ty * MAP_W + tx];
 }
 
 export function buildWorldMap() {
@@ -93,29 +94,34 @@ export function buildWorldMap() {
         else t = T.RUINS_FLOOR;
       } else {
         if ((x >= 16 && x <= 17 && y >= 6 && y <= 55) || (y >= 31 && y <= 32 && x >= 4 && x <= 26)) t = T.PATH;
-        else if (h % 21 === 0) t = T.PINE;
+        else if (h % 19 === 0) t = T.PINE;
         else if (h % 29 === 0) t = T.CRYSTAL;
-        else if (h % 67 === 0) t = T.TURBINE;
+        else if (h % 47 === 0) t = T.TURBINE;
         else t = T.GRASS;
       }
       map[y * MAP_W + x] = t;
 
-      // Pre-index world props into their chunk bucket ONCE at startup!
-      let prop = null;
-      if (t === T.CRYSTAL) prop = { tx: x, ty: y, sprite: 'crystal', sz: 54, light: 'ichor' };
-      else if (t === T.PINE) prop = { tx: x, ty: y, sprite: 'pine', sz: 68, light: null };
-      else if (t === T.TURBINE) prop = { tx: x, ty: y, sprite: 'turbine', sz: 74, light: null };
-      else if (t === T.PILLAR) {
-        const isBraz = ((x * 7 + y * 13) % 5) === 0;
-        prop = { tx: x, ty: y, sprite: isBraz ? 'brazier' : 'pillar', sz: isBraz ? 46 : 60, light: isBraz ? 'fire' : null };
-      } else if (t === T.OBSIDIAN) {
-        const isOb = ((x * 11 + y * 3) % 3) === 0;
-        prop = { tx: x, ty: y, sprite: isOb ? 'obelisk' : 'pillar', sz: 62, light: isOb ? 'ichor' : null };
-      }
-      if (prop) {
-        const ck = `${Math.floor(x / CHUNK_TILES)}_${Math.floor(y / CHUNK_TILES)}`;
+      const ck = `${Math.floor(x / CHUNK_TILES)}_${Math.floor(y / CHUNK_TILES)}`;
+      const pushProp = p => {
         if (!chunkProps.has(ck)) chunkProps.set(ck, []);
-        chunkProps.get(ck).push(prop);
+        chunkProps.get(ck).push(p);
+      };
+
+      // Walls & grounded 3/4 props placed in Y-sort list for true RPG depth occlusion!
+      if (t === T.WALL || t === T.VOID_WALL) {
+        pushProp({ tx: x, ty: y, sprite: t === T.VOID_WALL ? 'wall_crypt' : 'wall_keep', w: 32, h: 64, isWall: true, light: null });
+      } else if (t === T.PINE) {
+        pushProp({ tx: x, ty: y, sprite: 'prop_tree', w: 64, h: 96, light: null });
+      } else if (t === T.TURBINE) {
+        pushProp({ tx: x, ty: y, sprite: 'prop_dead_tree', w: 64, h: 96, light: null });
+      } else if (t === T.CRYSTAL) {
+        pushProp({ tx: x, ty: y, sprite: (h % 2 === 0) ? 'prop_rune_rock' : 'prop_rock', w: 32, h: 32, light: (h % 2 === 0) ? 'ichor' : null });
+      } else if (t === T.PILLAR) {
+        const isBraz = ((x * 7 + y * 13) % 5) === 0;
+        pushProp({ tx: x, ty: y, sprite: isBraz ? 'prop_brazier' : 'prop_pillar', w: 32, h: isBraz ? 64 : 96, light: isBraz ? 'fire' : null });
+      } else if (t === T.OBSIDIAN) {
+        const isBraz = ((x * 11 + y * 3) % 4) === 0;
+        pushProp({ tx: x, ty: y, sprite: isBraz ? 'prop_brazier' : 'prop_pillar', w: 32, h: isBraz ? 64 : 96, light: isBraz ? 'ichor' : null });
       }
     }
   }
@@ -133,21 +139,14 @@ export function isWalkable(x, y) {
   return !SOLID.has(map[ty * MAP_W + tx]);
 }
 
-function drawStoneWall(ctx, px, py, isRift) {
-  ctx.fillStyle = isRift ? '#15121d' : '#18191e';
-  ctx.fillRect(px, py, TILE, TILE);
-  ctx.fillStyle = isRift ? '#2a2236' : '#3a3b42';
-  ctx.fillRect(px + 1, py + 1, TILE - 2, 17);
-  ctx.fillStyle = isRift ? '#493c5e' : '#59585c';
-  ctx.fillRect(px + 1, py + 1, TILE - 2, 3);
-  ctx.fillStyle = isRift ? '#1e1929' : '#26272d';
-  ctx.fillRect(px + 1, py + 18, TILE - 2, 21);
-  ctx.fillStyle = '#0d0e12';
-  ctx.fillRect(px + 19, py + 2, 2, 15);
-  ctx.fillRect(px + 9, py + 19, 2, 19);
-  ctx.fillRect(px + 29, py + 19, 2, 19);
-  ctx.fillStyle = isRift ? 'rgba(76, 212, 192, 0.5)' : 'rgba(196, 134, 62, 0.28)';
-  ctx.fillRect(px + (isRift ? 10 : 4), py + (isRift ? 25 : 16), isRift ? 20 : TILE - 8, 2);
+function draw9Slice(ctx, blobImg, tx, ty, px, py, sameFn) {
+  if (!blobImg || !blobImg.complete || !blobImg.naturalWidth) return false;
+  const n = sameFn(tx, ty - 1), s = sameFn(tx, ty + 1);
+  const w = sameFn(tx - 1, ty), e = sameFn(tx + 1, ty);
+  const col = !w ? 0 : (!e ? 2 : 1);
+  const row = !n ? 0 : (!s ? 2 : 1);
+  ctx.drawImage(blobImg, col * 32, row * 32, 32, 32, px, py, TILE, TILE);
+  return true;
 }
 
 function getOrBuildChunk(cx, cy) {
@@ -158,57 +157,69 @@ function getOrBuildChunk(cx, cy) {
   canvas.width = CHUNK_PX;
   canvas.height = CHUNK_PX;
   const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.imageSmoothingEnabled = false;
 
-  const mkPat = k => {
-    const im = SPRITES.tiles[k];
-    return im && im.complete && im.naturalWidth ? ctx.createPattern(im, 'repeat') : null;
-  };
-  const patCobble = mkPat('cobble');
-  const patMoss = mkPat('moss');
-  const patHull = mkPat('hull');
-  const patIchor = mkPat('ichor_stone');
-
+  const W = SPRITES.world;
   const tx0 = cx * CHUNK_TILES, ty0 = cy * CHUNK_TILES;
   const tx1 = Math.min(MAP_W, tx0 + CHUNK_TILES);
   const ty1 = Math.min(MAP_H, ty0 + CHUNK_TILES);
+
+  const isPathLike = (x, y) => {
+    const v = tileAt(x, y);
+    return v === T.PATH || v === T.RUNE || v === T.PORTAL || v === T.DECK;
+  };
+  const isRuinsLike = (x, y) => {
+    const v = tileAt(x, y);
+    return v === T.RUINS_FLOOR || v === T.PILLAR || v === T.DEEP_FLOOR || v === T.OBSIDIAN;
+  };
 
   for (let ty = ty0; ty < ty1; ty++) {
     for (let tx = tx0; tx < tx1; tx++) {
       const t = map[ty * MAP_W + tx];
       const px = (tx - tx0) * TILE, py = (ty - ty0) * TILE;
 
-      if (t === T.GRASS || t === T.CRYSTAL || t === T.PINE || t === T.TURBINE) {
-        ctx.fillStyle = patMoss || '#1e241b';
-        ctx.fillRect(px, py, TILE, TILE);
-      } else if (t === T.PATH || t === T.DECK || t === T.RUNE || t === T.PORTAL) {
-        ctx.fillStyle = patCobble || '#262930';
-        ctx.fillRect(px, py, TILE, TILE);
+      // Always paint base mossy grass first so transparent autotile corners blend smoothly!
+      if (W.ground_moss?.naturalWidth) ctx.drawImage(W.ground_moss, px, py, TILE, TILE);
+      else { ctx.fillStyle = '#1c2618'; ctx.fillRect(px, py, TILE, TILE); }
+
+      if (t === T.PATH) {
+        if (!draw9Slice(ctx, W.autotile_dirt, tx, ty, px, py, isPathLike)) {
+          ctx.fillStyle = '#3b3328'; ctx.fillRect(px, py, TILE, TILE);
+        }
+      } else if (t === T.DECK || t === T.RUNE || t === T.PORTAL) {
+        if (W.ground_keep?.naturalWidth) ctx.drawImage(W.ground_keep, px, py, TILE, TILE);
+        else { ctx.fillStyle = '#2d3138'; ctx.fillRect(px, py, TILE, TILE); }
         if (t === T.RUNE) {
-          ctx.fillStyle = 'rgba(218, 165, 86, 0.11)';
+          ctx.fillStyle = 'rgba(218, 165, 86, 0.14)';
           ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
         } else if (t === T.PORTAL) {
-          ctx.fillStyle = 'rgba(76, 212, 192, 0.22)';
+          ctx.fillStyle = 'rgba(72, 215, 200, 0.24)';
           ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
         }
-      } else if (t === T.WALL) {
-        drawStoneWall(ctx, px, py, false);
       } else if (t === T.RUINS_FLOOR || t === T.PILLAR) {
-        ctx.fillStyle = patHull || '#262425';
-        ctx.fillRect(px, py, TILE, TILE);
+        // Rounded cobblestone border along the edge between Girder Woods & Hull Trenches (no straight cut!)
+        if (!draw9Slice(ctx, W.autotile_cobble, tx, ty, px, py, isRuinsLike)) {
+          if (W.ground_ruins?.naturalWidth) ctx.drawImage(W.ground_ruins, px, py, TILE, TILE);
+        }
       } else if (t === T.DEEP_FLOOR || t === T.OBSIDIAN) {
-        ctx.fillStyle = patHull || '#201f23';
-        ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = 'rgba(14, 12, 18, 0.28)';
+        if (W.ground_ruins?.naturalWidth) ctx.drawImage(W.ground_ruins, px, py, TILE, TILE);
+        else { ctx.fillStyle = '#23262d'; ctx.fillRect(px, py, TILE, TILE); }
+        ctx.fillStyle = 'rgba(10, 12, 18, 0.24)';
         ctx.fillRect(px, py, TILE, TILE);
       } else if (t === T.VOID_FLOOR || t === T.VOID_CRACK) {
-        ctx.fillStyle = patIchor || '#171921';
+        const img = t === T.VOID_CRACK ? W.ground_rift_crack : W.ground_rift;
+        if (img?.naturalWidth) ctx.drawImage(img, px, py, TILE, TILE);
+        else { ctx.fillStyle = '#141924'; ctx.fillRect(px, py, TILE, TILE); }
+      } else if (t === T.WALL || t === T.VOID_WALL) {
+        ctx.fillStyle = '#181b20';
         ctx.fillRect(px, py, TILE, TILE);
-        if (t === T.VOID_CRACK) {
-          ctx.fillStyle = 'rgba(76, 212, 192, 0.14)';
-          ctx.fillRect(px, py, TILE, TILE);
-        }
-      } else if (t === T.VOID_WALL) {
-        drawStoneWall(ctx, px, py, true);
+      }
+
+      // Grounded cast shadow right below any south-facing stone wall!
+      const north = tileAt(tx, ty - 1);
+      if ((north === T.WALL || north === T.VOID_WALL) && t !== T.WALL && t !== T.VOID_WALL) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+        ctx.fillRect(px, py, TILE, 6);
       }
     }
   }
@@ -218,8 +229,8 @@ function getOrBuildChunk(cx, cy) {
 }
 
 export function renderTilesAndCollectProps(ctx, camX, camY, w, h, zoom, now) {
-  const hw = w / (2 * zoom) + TILE * 2;
-  const hh = h / (2 * zoom) + TILE * 2;
+  const hw = w / (2 * zoom) + TILE * 3;
+  const hh = h / (2 * zoom) + TILE * 3;
   const left = camX - hw, right = camX + hw, top = camY - hh, bottom = camY + hh;
 
   const cx0 = Math.max(0, Math.floor(left / CHUNK_PX));
@@ -230,7 +241,6 @@ export function renderTilesAndCollectProps(ctx, camX, camY, w, h, zoom, now) {
   const props = [];
   for (let cy = cy0; cy <= cy1; cy++) {
     for (let cx = cx0; cx <= cx1; cx++) {
-      // Single blazing-fast blit per visible 640x640 chunk!
       const chunk = getOrBuildChunk(cx, cy);
       ctx.drawImage(chunk, cx * CHUNK_PX, cy * CHUNK_PX);
 
@@ -245,52 +255,34 @@ export function renderTilesAndCollectProps(ctx, camX, camY, w, h, zoom, now) {
     }
   }
 
-  // Subtle animated Town Center Warp Ring (uses pre-baked ichorGlow!)
+  // Subtle Grounded Keep Warp Circle
   const portalCx = 17 * TILE, portalCy = 32 * TILE;
   if (portalCx >= left && portalCx <= right && portalCy >= top && portalCy <= bottom) {
     const pulse = 0.5 + 0.5 * Math.sin(now * 0.004);
-    ctx.drawImage(SPRITES.fx.ichorGlow, portalCx - 44, portalCy - 44, 88, 88);
+    ctx.drawImage(SPRITES.fx.ichorGlow, portalCx - 38, portalCy - 38, 76, 76);
     ctx.strokeStyle = `rgba(76, 212, 192, ${0.42 + pulse * 0.25})`;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.arc(portalCx, portalCy, 22 + pulse * 2.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(portalCx, portalCy, 19 + pulse * 2, 0, Math.PI * 2); ctx.stroke();
   }
 
   return props;
 }
 
 export function drawWorldProp(ctx, p, now) {
+  const pw = p.w || 32, ph = p.h || 32;
   const cx = (p.tx + 0.5) * TILE;
-  const cy = (p.ty + 0.78) * TILE;
-  const sz = p.sz || 56;
+  const baseY = (p.ty + 1) * TILE;
 
-  // Blazing fast pre-baked ambient glow (ZERO createRadialGradient!)
   if (p.light === 'fire') {
-    const gsz = sz * 2.2;
-    ctx.drawImage(SPRITES.fx.fireGlow, Math.round(cx - gsz / 2), Math.round(cy - sz * 0.45 - gsz / 2), gsz, gsz);
+    const flk = 68 + Math.sin(now * 0.012 + p.tx) * 6;
+    ctx.drawImage(SPRITES.fx.fireGlow, Math.round(cx - flk / 2), Math.round(baseY - ph * 0.65 - flk / 2), flk, flk);
   } else if (p.light === 'ichor') {
-    const gsz = sz * 2.0;
-    ctx.drawImage(SPRITES.fx.ichorGlow, Math.round(cx - gsz / 2), Math.round(cy - sz * 0.4 - gsz / 2), gsz, gsz);
+    ctx.drawImage(SPRITES.fx.ichorGlow, Math.round(cx - 32), Math.round(baseY - ph * 0.5 - 32), 64, 64);
   }
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, sz * 0.35, sz * 0.14, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Animated 3-frame flickering fire for braziers!
-  if (p.sprite === 'brazier') {
-    const anim = SPRITES.anim.brazier;
-    if (anim && anim.complete && anim.naturalWidth) {
-      const frame = Math.floor(now * 0.009 + p.tx * 1.7) % 3;
-      ctx.drawImage(anim, frame * 64, 0, 64, 64, Math.round(cx - sz / 2), Math.round(cy - sz * 0.88), sz, sz);
-      return;
-    }
-  }
-
-  const img = SPRITES.props[p.sprite];
+  const img = SPRITES.world[p.sprite];
   if (img && img.complete && img.naturalWidth) {
-    ctx.drawImage(img, Math.round(cx - sz / 2), Math.round(cy - sz * 0.88), sz, sz);
+    ctx.drawImage(img, Math.round(cx - pw / 2), Math.round(baseY - ph), pw, ph);
   }
 }
 
@@ -304,16 +296,16 @@ export function renderMinimap(mmCtx, mmCanvas, player, mobs) {
   mmCtx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
   mmCtx.clip();
 
-  mmCtx.fillStyle = '#21291e'; mmCtx.fillRect(0, 0, w, h);
-  mmCtx.fillStyle = '#2a2626'; mmCtx.fillRect(26 * sw, 0, 22 * sw, 46 * sh);
-  mmCtx.fillStyle = '#212026'; mmCtx.fillRect(48 * sw, 0, 32 * sw, 46 * sh);
-  mmCtx.fillStyle = '#18242a'; mmCtx.fillRect(44 * sw, 46 * sh, 36 * sw, 18 * sh);
+  mmCtx.fillStyle = '#1d291a'; mmCtx.fillRect(0, 0, w, h);
+  mmCtx.fillStyle = '#292c33'; mmCtx.fillRect(26 * sw, 0, 22 * sw, 46 * sh);
+  mmCtx.fillStyle = '#1f2229'; mmCtx.fillRect(48 * sw, 0, 32 * sw, 46 * sh);
+  mmCtx.fillStyle = '#141e29'; mmCtx.fillRect(44 * sw, 46 * sh, 36 * sw, 18 * sh);
 
-  mmCtx.fillStyle = '#3d3c3a';
+  mmCtx.fillStyle = '#473e33';
   mmCtx.fillRect(16 * sw, 6 * sh, 2 * sw, 50 * sh);
   mmCtx.fillRect(4 * sw, 31 * sh, 57 * sw, 2 * sh);
 
-  mmCtx.fillStyle = '#3a3c42'; mmCtx.fillRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
+  mmCtx.fillStyle = '#383d47'; mmCtx.fillRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
   mmCtx.strokeStyle = '#c49a52'; mmCtx.lineWidth = 1.2; mmCtx.strokeRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
 
   for (let i = 0; i < mobs.length; i++) {

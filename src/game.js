@@ -1,7 +1,7 @@
 import {
   SAVE_KEY, LEGACY_SAVE_KEY, MAX_LEVEL, XP_TABLE, ACTIVE_SLOT_LEVELS, PASSIVE_SOCKET_LEVELS,
   getUnlockedActiveSlots, getUnlockedPassiveSockets, getBaseCap, getMaxModuleMk, masteryXpNeeded,
-  SKIN_TONES, SUIT_COLORS, ENERGY_COLORS,
+  SKIN_TONES, HAIR_STYLES, HAIR_COLORS, SUIT_COLORS, ENERGY_COLORS,
   WEAPONS, ACTIVE_MODULES, PASSIVE_MODULES, GEAR_DB, gearStats, MOB_TYPES, TUTORIAL_STEPS, BOUNTIES_DB, NPCS
 } from './data.js';
 import { drawModularCharacter, drawHeroPortrait, drawEnemy, drawNpc } from './character.js';
@@ -14,7 +14,7 @@ import { getLang, setLang, loc, t } from './i18n.js';
 // =========================================================================
 function createFreshState(charOverride = null) {
   const char = Object.assign({
-    name: 'Aldric', body: 'male', skin: 1, suitColor: 0, energy: 0
+    name: 'Aldric', body: 'male', skin: 1, hairStyle: 'bedhead', hairColor: 1, suitColor: 0, energy: 0
   }, charOverride || {});
 
   return {
@@ -41,7 +41,7 @@ function createFreshState(charOverride = null) {
     autoAtk: false,
     atkTimer: 0, atkMaxCd: 0.72,
     skillTimers: [0, 0, 0],
-    animState: 'idle', animTimer: 0, animDur: 0.28,
+    animState: 'idle', animTimer: 0, animDur: 0.34,
     shieldTimer: 0, hurtFlash: 0
   };
 }
@@ -74,6 +74,8 @@ function loadGame() {
     const fresh = createFreshState(d.char);
     state = Object.assign(fresh, d);
     state.char.skin = Math.min(SKIN_TONES.length - 1, Math.max(0, state.char.skin ?? 1));
+    if (!HAIR_STYLES.some(h => h.id === state.char.hairStyle)) state.char.hairStyle = state.char.body === 'female' ? 'bangslong' : 'bedhead';
+    state.char.hairColor = Math.min(HAIR_COLORS.length - 1, Math.max(0, state.char.hairColor ?? 1));
     state.char.suitColor = Math.min(SUIT_COLORS.length - 1, Math.max(0, state.char.suitColor ?? 0));
     state.char.energy = Math.min(ENERGY_COLORS.length - 1, Math.max(0, state.char.energy ?? 0));
     state.pots = Object.assign(fresh.pots, d.pots);
@@ -214,7 +216,7 @@ function spawnMob(typeKey, x, y, forceNormal = false) {
     id: nextId++, typeKey, def, isElite,
     homeX: x, homeY: y, x, y,
     hp: maxHp, maxHp,
-    facingLeft: Math.random() < 0.5,
+    dir: 'down',
     animFrame: Math.random() * 4,
     atkTimer: Math.random() * 1.2, bossAoeTimer: 5.0, telegraph: null,
     wanderTimer: Math.random() * 3, wanderDir: { x: 0, y: 0 },
@@ -844,13 +846,13 @@ function openBagDrawer() {
       const prev = state.equip[base.slot];
       state.equip[base.slot] = obj; state.bag.splice(idx, 1);
       if (prev) state.bag.push(prev);
-      playSfx('loot'); saveGame(); updateHud(); openBagDrawer();
+      playSfx('loot'); saveGame(); renderPortrait(); updateHud(); openBagDrawer();
     }));
     body.querySelectorAll('[data-unequip]').forEach(b => b.addEventListener('click', () => {
       const sl = b.dataset.unequip;
       if (state.bag.length >= 24) { showToast(t('bagFull')); return; }
       state.bag.push(state.equip[sl]); state.equip[sl] = null;
-      saveGame(); updateHud(); openBagDrawer();
+      saveGame(); renderPortrait(); updateHud(); openBagDrawer();
     }));
     body.querySelectorAll('[data-salvage]').forEach(b => b.addEventListener('click', () => {
       const idx = Number(b.dataset.salvage), base = GEAR_DB[state.bag[idx].id];
@@ -969,10 +971,12 @@ function openSysDrawer() {
     <button id="btnSysSave" type="button" class="btn">${t('sysSave')}</button>
     <button id="btnSysTitle" type="button" class="btn">${t('sysTitle')}</button>
     <button id="btnSysReset" type="button" class="btn btn-danger">${t('sysReset')}</button>
+    <div class="well mono" style="padding:6px 8px;font-size:9.5px;color:#9c8a72;text-align:center;">${t('artCredits')}</div>
   `, body => {
     body.querySelector('#btnSysFs').addEventListener('click', () => { toggleFullscreenLandscape(); closeDrawer(); });
     body.querySelector('#btnSysLang').addEventListener('click', () => {
       setLang(getLang() === 'pt' ? 'en' : 'pt');
+      hudPrev.zName = ''; hudPrev.tKey = '';
       applyStaticLocale();
       updateHud();
       openSysDrawer();
@@ -1036,6 +1040,8 @@ function applyStaticLocale() {
   setTxt('btnBodyMale', 'male');
   setTxt('btnBodyFemale', 'female');
   setTxt('txtSkinTone', 'skinTone');
+  setTxt('txtHairStyle', 'hairStyle');
+  setTxt('txtHairColor', 'hairColor');
   setTxt('txtCloakColor', 'cloakColor');
   setTxt('txtCoreColor', 'coreColor');
   setTxt('txtLogTitle', 'logTitle');
@@ -1171,10 +1177,10 @@ const mmCtx = mmCanvas.getContext('2d');
 const portraitCanvas = document.getElementById('portraitCanvas');
 const portCtx = portraitCanvas.getContext('2d');
 
-let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.08;
+let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.45;
 
 function renderPortrait() {
-  drawHeroPortrait(portCtx, state.char);
+  drawHeroPortrait(portCtx, state.char, state.equip.armor?.id);
 }
 
 const keys = {};
@@ -1369,7 +1375,7 @@ function updateWorld(dt) {
     }
   }
 
-  state.walkPhase = state.moving ? state.walkPhase + dt * 9.5 : 0;
+  state.walkPhase = state.moving ? state.walkPhase + dt * 11.5 : 0;
 
   if (!state.tutorial.done && state.tutorial.step === 0 && Math.hypot(state.x - 16.5, state.y - 29.5) <= 2.4) {
     advanceTutorial(1);
@@ -1384,14 +1390,14 @@ function updateWorld(dt) {
       state.atkMaxCd = wDef.atkCd * (1 - syn.overclock);
       state.atkTimer = state.atkMaxCd;
       state.animState = state.weaponMode === 'arcane' ? 'cast' : 'attack';
-      state.animDur = 0.28; state.animTimer = 0.28;
+      state.animDur = 0.34; state.animTimer = 0.34;
       faceVec(dx, dy);
       const col = (state.equip.weapon && GEAR_DB[state.equip.weapon.id]?.tint) || wDef.color;
       if (state.weaponMode === 'melee') {
         playSfx('hit');
         const ang = Math.atan2(dy, dx);
-        addArc(state.x * TILE + Math.cos(ang) * 16, state.y * TILE + Math.sin(ang) * 16, ang, col, 30);
-        addBurst(targetMob.x * TILE, targetMob.y * TILE - 10, col, 7, 0);
+        addArc(state.x * TILE + Math.cos(ang) * 14, state.y * TILE - 12 + Math.sin(ang) * 14, ang, col, 24);
+        addBurst(targetMob.x * TILE, targetMob.y * TILE - 12, col, 7, 0);
         damageMob(targetMob, getAtk(), false);
       } else {
         playSfx('shoot');
@@ -1426,6 +1432,7 @@ function updateWorld(dt) {
     }
   }
 
+  const mobDir = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
   const heroSafe = isSafeZone(Math.floor(state.x), Math.floor(state.y));
   for (const m of mobs) {
     if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
@@ -1462,7 +1469,7 @@ function updateWorld(dt) {
     }
 
     if (!heroSafe && dHero <= m.def.aggro && dHome < 10) {
-      m.facingLeft = state.x < m.x;
+      m.dir = mobDir(state.x - m.x, state.y - m.y);
       const stopD = m.def.ranged ? 3.5 : 1.15;
       let moved = false;
       if (dHero > stopD) {
@@ -1470,10 +1477,10 @@ function updateWorld(dt) {
         const ny = m.y + ((state.y - m.y) / dHero) * m.def.spd * spdMult * dt;
         if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; moved = true; }
       }
-      m.animFrame = (m.animFrame + dt * (moved ? 8.0 : 4.2)) % 4;
+      m.animFrame = (m.animFrame + dt * (moved ? 7.5 : 3.2)) % 4;
       if (dHero <= (m.def.ranged ? 5.0 : 1.45) && m.atkTimer <= 0) {
         m.atkTimer = m.def.isBoss ? 1.25 : 1.5;
-        m.lungeX = ((state.x - m.x) / (dHero || 1)) * 7; m.lungeY = ((state.y - m.y) / (dHero || 1)) * 7;
+        m.lungeX = ((state.x - m.x) / (dHero || 1)) * 5; m.lungeY = ((state.y - m.y) / (dHero || 1)) * 5;
         if (m.def.ranged) projectiles.push({ fromHero: false, x: m.x, y: m.y, target: state, speed: 8, color: m.def.acc, dmg: m.def.atk });
         else damageHero(m.def.atk);
       }
@@ -1485,11 +1492,11 @@ function updateWorld(dt) {
         else if (Math.random() < 0.5) { const a = Math.random() * Math.PI * 2; m.wanderDir = { x: Math.cos(a), y: Math.sin(a) }; }
         else m.wanderDir = { x: 0, y: 0 };
       }
-      if (Math.abs(m.wanderDir.x) > 0.1) m.facingLeft = m.wanderDir.x < 0;
+      if (m.wanderDir.x || m.wanderDir.y) m.dir = mobDir(m.wanderDir.x, m.wanderDir.y);
       const nx = m.x + m.wanderDir.x * m.def.spd * 0.4 * dt, ny = m.y + m.wanderDir.y * m.def.spd * 0.4 * dt;
       const moved = (m.wanderDir.x || m.wanderDir.y) && isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny));
       if (moved) { m.x = nx; m.y = ny; }
-      m.animFrame = (m.animFrame + dt * (moved ? 5.2 : 2.6)) % 4;
+      m.animFrame = (m.animFrame + dt * (moved ? 5.2 : 1.6)) % 4;
     }
   }
 
@@ -1518,31 +1525,31 @@ let lastMmRender = 0;
 function renderWorld(now) {
   const rect = worldCanvas.getBoundingClientRect();
   const w = Math.max(1, Math.floor(rect.width)), h = Math.max(1, Math.floor(rect.height));
-  // Mobile GPU fill-rate cap: crisp 1.15x on phones instead of expensive 2x-3x DPR!
   const dpr = Math.min(window.devicePixelRatio || 1, w <= 960 ? 1.15 : 1.5);
   const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
   if (worldCanvas.width !== cw || worldCanvas.height !== ch) { worldCanvas.width = cw; worldCanvas.height = ch; }
   wCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wCtx.imageSmoothingEnabled = false;
 
   wCtx.fillStyle = '#0e0f12'; wCtx.fillRect(0, 0, w, h);
   const sx = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 2 : 0;
   const sy = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 2 : 0;
 
   wCtx.save();
-  wCtx.translate(w / 2 + sx, h / 2 + sy);
+  wCtx.translate(Math.round(w / 2 + sx), Math.round(h / 2 + sy));
   wCtx.scale(zoom, zoom);
-  wCtx.translate(-camX, -camY);
+  wCtx.translate(Math.round(-camX), Math.round(-camY));
 
   const props = renderTilesAndCollectProps(wCtx, camX, camY, w, h, zoom, now);
 
   const tutPos = getTutorialGuideTarget();
   if (tutPos) {
     const ang = Math.atan2(tutPos.y - state.y, tutPos.x - state.x);
-    const gx = state.x * TILE + Math.cos(ang) * 38, gy = state.y * TILE + Math.sin(ang) * 38;
+    const gx = state.x * TILE + Math.cos(ang) * 28, gy = state.y * TILE + Math.sin(ang) * 28;
     wCtx.save(); wCtx.translate(gx, gy); wCtx.rotate(ang);
     wCtx.fillStyle = '#f0be52';
-    wCtx.strokeStyle = '#120d06'; wCtx.lineWidth = 1.4;
-    wCtx.beginPath(); wCtx.moveTo(9, 0); wCtx.lineTo(-5, -6); wCtx.lineTo(-2, 0); wCtx.lineTo(-5, 6); wCtx.closePath();
+    wCtx.strokeStyle = '#120d06'; wCtx.lineWidth = 1.2;
+    wCtx.beginPath(); wCtx.moveTo(7, 0); wCtx.lineTo(-4, -5); wCtx.lineTo(-2, 0); wCtx.lineTo(-4, 5); wCtx.closePath();
     wCtx.fill(); wCtx.stroke();
     wCtx.restore();
   }
@@ -1553,16 +1560,16 @@ function renderWorld(now) {
   for (const l of loots) {
     const lx = l.x * TILE, ly = l.y * TILE;
     if (Math.abs(lx - camX) > vw || Math.abs(ly - camY) > vh) continue;
-    const by = ly + Math.sin(now * 0.007 + l.id) * 2.2;
+    const by = ly + Math.sin(now * 0.007 + l.id) * 1.8;
     const iconKey = l.kind === 'pot' ? (l.pot === 'hp' ? 'hp_flask' : 'mp_flask') : 'bag';
     const img = SPRITES.icons[iconKey];
     wCtx.fillStyle = l.kind === 'gear' ? 'rgba(242, 201, 114, 0.25)' : 'rgba(76, 212, 192, 0.22)';
-    wCtx.beginPath(); wCtx.arc(lx, by, 12, 0, Math.PI * 2); wCtx.fill();
-    if (img && img.complete && img.naturalWidth) wCtx.drawImage(img, lx - 10, by - 10, 20, 20);
+    wCtx.beginPath(); wCtx.arc(lx, by, 10, 0, Math.PI * 2); wCtx.fill();
+    if (img && img.complete && img.naturalWidth) wCtx.drawImage(img, lx - 8, by - 8, 16, 16);
   }
 
-  // Viewport-culled depth-sorted entities
-  const items = props.map(p => ({ y: p.ty + 0.78, kind: 'prop', obj: p }));
+  // Grounded 3/4 Depth-Sort (feet baseline vs prop base!)
+  const items = props.map(p => ({ y: p.ty + 0.96, kind: 'prop', obj: p }));
   for (const n of NPCS) {
     if (Math.abs(n.x * TILE - camX) <= vw && Math.abs(n.y * TILE - camY) <= vh) items.push({ y: n.y, kind: 'npc', obj: n });
   }
@@ -1580,18 +1587,18 @@ function renderWorld(now) {
     else if (it.kind === 'turret') {
       const tx = it.obj.x * TILE, ty = it.obj.y * TILE;
       const tImg = SPRITES.icons.sk_turret;
-      if (tImg && tImg.complete && tImg.naturalWidth) wCtx.drawImage(tImg, tx - 16, ty - 22, 32, 32);
+      if (tImg && tImg.complete && tImg.naturalWidth) wCtx.drawImage(tImg, tx - 14, ty - 22, 28, 28);
     } else if (it.kind === 'mob') drawEnemy(wCtx, it.obj, targetMob === it.obj, now);
     else {
       drawModularCharacter(wCtx, state.char, state.x * TILE, state.y * TILE, {
         scale: 1.0, dir: state.dir, moving: state.moving, walkPhase: state.walkPhase, time: now,
-        weaponMode: state.weaponMode,
+        weaponMode: state.weaponMode, equipArmorId: state.equip.armor?.id,
         animState: state.animState, animProg: state.animDur ? 1 - state.animTimer / state.animDur : 0,
         synergy: getSynergies(), shieldOn: state.shieldTimer > 0, hurtFlash: state.hurtFlash > 0
       });
-      wCtx.font = '700 10px "Inter", system-ui, sans-serif'; wCtx.textAlign = 'center';
-      wCtx.fillStyle = 'rgba(0,0,0,0.88)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 43);
-      wCtx.fillStyle = '#f5e8ce'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 44);
+      wCtx.font = '700 9.5px "Inter", system-ui, sans-serif'; wCtx.textAlign = 'center';
+      wCtx.fillStyle = 'rgba(0,0,0,0.88)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 50);
+      wCtx.fillStyle = '#f5e8ce'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 51);
     }
   }
 
@@ -1668,19 +1675,22 @@ function renderPreview(dt, now) {
   const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
   if (previewCanvas.width !== w * dpr || previewCanvas.height !== h * dpr) { previewCanvas.width = w * dpr; previewCanvas.height = h * dpr; }
   pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pCtx.imageSmoothingEnabled = false;
   const bg = pCtx.createRadialGradient(w * 0.5, h * 0.54, 10, w * 0.5, h * 0.54, Math.max(w, h) * 0.68);
   bg.addColorStop(0, '#2b241d'); bg.addColorStop(1, '#0e0c0b');
   pCtx.fillStyle = bg; pCtx.fillRect(0, 0, w, h);
-  if (prevWalk) prevPhase += dt * 7.5; else prevPhase = 0;
-  drawModularCharacter(pCtx, state.char, w * 0.5, h * 0.68, {
-    scale: Math.min(2.6, Math.max(1.5, h / 72)),
-    dir: DIRS[prevDir], moving: prevWalk, walkPhase: prevPhase, time: now, weaponMode: 'melee'
+  if (prevWalk) prevPhase += dt * 9.5; else prevPhase = 0;
+  drawModularCharacter(pCtx, state.char, w * 0.5, h * 0.78, {
+    scale: Math.min(2.6, Math.max(1.6, h / 66)),
+    dir: DIRS[prevDir], moving: prevWalk, walkPhase: prevPhase, time: now,
+    weaponMode: 'melee', equipArmorId: state.equip.armor?.id
   });
 }
 
 function buildCreatorUI() {
   const sw = (id, list, fn, cur, cb) => {
-    const el = document.getElementById(id); el.innerHTML = '';
+    const el = document.getElementById(id); if (!el) return;
+    el.innerHTML = '';
     list.forEach((item, i) => {
       const b = document.createElement('button'); b.type = 'button';
       b.className = 'swatch' + (i === cur ? ' selected' : ''); b.style.background = fn(item);
@@ -1688,8 +1698,21 @@ function buildCreatorUI() {
     });
   };
   sw('swatchSkin', SKIN_TONES, x => x.base, state.char.skin, i => { state.char.skin = i; });
+  sw('swatchHair', HAIR_COLORS, x => x.base, state.char.hairColor, i => { state.char.hairColor = i; });
   sw('swatchSuit', SUIT_COLORS, x => x.base, state.char.suitColor, i => { state.char.suitColor = i; });
   sw('swatchEnergy', ENERGY_COLORS, x => x, state.char.energy, i => { state.char.energy = i; });
+
+  const hg = document.getElementById('hairStyleGrid');
+  if (hg) {
+    hg.innerHTML = '';
+    HAIR_STYLES.forEach(hs => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'btn btn-sm' + (state.char.hairStyle === hs.id ? ' btn-active' : '');
+      b.textContent = loc(hs.label);
+      b.addEventListener('click', () => { state.char.hairStyle = hs.id; refreshCreator(); });
+      hg.appendChild(b);
+    });
+  }
 }
 
 function refreshCreator() {
@@ -1720,6 +1743,8 @@ document.getElementById('charNameInput').addEventListener('input', e => { state.
 document.getElementById('btnRandomize').addEventListener('click', () => {
   state.char.body = Math.random() < 0.5 ? 'male' : 'female';
   state.char.skin = Math.floor(Math.random() * SKIN_TONES.length);
+  state.char.hairStyle = HAIR_STYLES[Math.floor(Math.random() * HAIR_STYLES.length)].id;
+  state.char.hairColor = Math.floor(Math.random() * HAIR_COLORS.length);
   state.char.suitColor = Math.floor(Math.random() * SUIT_COLORS.length);
   state.char.energy = Math.floor(Math.random() * ENERGY_COLORS.length);
   refreshCreator();

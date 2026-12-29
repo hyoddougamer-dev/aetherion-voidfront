@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@500;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
 
@@ -20,7 +20,7 @@
     <canvas id="titleCanvas"></canvas>
     <div class="title-topbar">
       <button id="btnLangTitle" type="button" class="btn btn-ghost btn-sm mono">PT-BR / EN</button>
-      <span id="txtBadgeAlpha" class="badge mono">ALPHA 3.0 // LV 1-19</span>
+      <span id="txtBadgeAlpha" class="badge mono">ALPHA 4.0 // LV 1-19</span>
       <button id="btnFsTitle" type="button" class="btn btn-ghost btn-sm">TELA CHEIA</button>
     </div>
     <div class="title-center">
@@ -37,7 +37,7 @@
     </div>
   </section>
 
-  <!-- SCREEN 2: MODULAR CHARACTER CREATION (MALE & FEMALE PIXEL-ART) -->
+  <!-- SCREEN 2: MODULAR CHARACTER CREATION (MALE & FEMALE PAPER-DOLL LPC) -->
   <section id="creatorScreen" class="screen hidden">
     <header class="creator-header bronze-panel">
       <div class="row gap-2">
@@ -74,8 +74,8 @@
       <div class="options-col bronze-panel">
         <div class="tab-bar-3">
           <button id="btnTabBody" type="button" data-tab="body" class="ctab btn btn-sm btn-active">1. CORPO</button>
-          <button id="btnTabCloak" type="button" data-tab="cloak" class="ctab btn btn-sm">2. MANTO</button>
-          <button id="btnTabCore" type="button" data-tab="core" class="ctab btn btn-sm">3. ICOR</button>
+          <button id="btnTabCloak" type="button" data-tab="cloak" class="ctab btn btn-sm">2. CABELO</button>
+          <button id="btnTabCore" type="button" data-tab="core" class="ctab btn btn-sm">3. TRAJE</button>
         </div>
 
         <div id="tabBody" class="scroll-y opt-pane">
@@ -94,12 +94,20 @@
 
         <div id="tabCloak" class="scroll-y opt-pane hidden">
           <div class="opt-group">
-            <div id="txtCloakColor" class="opt-label">Cor do Manto / Armadura</div>
-            <div id="swatchSuit" class="swatch-row"></div>
+            <div id="txtHairStyle" class="opt-label">Estilo de Cabelo</div>
+            <div id="hairStyleGrid" class="grid-2"></div>
+          </div>
+          <div class="opt-group">
+            <div id="txtHairColor" class="opt-label">Cor do Cabelo</div>
+            <div id="swatchHair" class="swatch-row"></div>
           </div>
         </div>
 
         <div id="tabCore" class="scroll-y opt-pane hidden">
+          <div class="opt-group">
+            <div id="txtCloakColor" class="opt-label">Cor do Manto / Tunica</div>
+            <div id="swatchSuit" class="swatch-row"></div>
+          </div>
           <div class="opt-group">
             <div id="txtCoreColor" class="opt-label">Cor do Nucleo de Icor</div>
             <div id="swatchEnergy" class="swatch-row"></div>
@@ -321,6 +329,6 @@
     </div>
   </section>
 
-  <script type="module" src="./src/game.js?v=5"></script>
+  <script type="module" src="./src/game.js?v=6"></script>
 </body>
 </html>
