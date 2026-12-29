@@ -1,300 +1,226 @@
-// Valkor Online — Lv 1 -> Lv 19 Arcanotech Heavy Grind & Modular Paper-Doll Progression Data (PT-BR & EN)
+// Valkor Online 3D — Sci-Fi + Fantasy Data (Lv 1 -> Lv 20, 4 Classes, 4 Sectors, Modular Gear)
 
-export const SAVE_KEY = 'valkor_online_v1';
-export const LEGACY_SAVE_KEY = 'aetherion_voidfront_alpha_v1';
-export const MAX_LEVEL = 19;
+export const MAX_LEVEL = 20;
 
-export const XP_TABLE = [
-  0,
-  120, 260, 480, 820, 1350,
-  2150, 3300, 4900, 7100, 10200,
-  14500, 20500, 28500, 39000, 53000,
-  72000, 96000, 128000, 170000
-];
-
-export const ACTIVE_SLOT_LEVELS = [1, 6, 13];
-export const PASSIVE_SOCKET_LEVELS = [2, 5, 10, 15, 18];
-
-export function getUnlockedActiveSlots(lv) {
-  return ACTIVE_SLOT_LEVELS.filter(req => lv >= req).length;
-}
-export function getUnlockedPassiveSockets(lv) {
-  return PASSIVE_SOCKET_LEVELS.filter(req => lv >= req).length;
-}
-export function getBaseCap(lv) {
-  return 6 + (lv - 1);
-}
-export function getMaxModuleMk(lv) {
-  if (lv >= 17) return 5;
-  if (lv >= 14) return 4;
-  if (lv >= 9) return 3;
-  if (lv >= 4) return 2;
-  return 1;
-}
-export function masteryXpNeeded(rank) {
-  return Math.floor(24 * Math.pow(rank, 1.38));
+export function xpForLevel(lv) {
+  // Heavy Tibia/Rucoy vertical grind curve (snappy early levels, weighty Lv 10 -> 20)
+  return Math.floor(85 * Math.pow(lv, 1.72));
 }
 
-// Modular LPC Paper-Doll Palettes (Male & Female)
-export const SKIN_TONES = [
-  { id: 'fair',  base: '#f0ccb2' },
-  { id: 'warm',  base: '#dca47e' },
-  { id: 'tan',   base: '#be8358' },
-  { id: 'brown', base: '#8e5938' },
-  { id: 'deep',  base: '#5e3b27' },
-  { id: 'ashen', base: '#b8c3ce' }
-];
+export const OUTFITS = {
+  male: [
+    { id: 'spacesuit', file: 'modular_men_Spacesuit.glb', name: { pt: 'Exo-Orbital', en: 'Exo-Spacesuit' } },
+    { id: 'swat',      file: 'modular_men_Swat.glb',      name: { pt: 'Tatico SWAT', en: 'Tactical Exo' } },
+    { id: 'punk',      file: 'modular_men_Punk.glb',      name: { pt: 'Andarilho Neon', en: 'Neon Drifter' } },
+  ],
+  female: [
+    { id: 'scifi',   file: 'modular_women_SciFi.glb',   name: { pt: 'Ciber-Agente', en: 'Cyber-Agent' } },
+    { id: 'witch',   file: 'modular_women_Witch.glb',   name: { pt: 'Arcanista Vazio', en: 'Void Arcanist' } },
+    { id: 'soldier', file: 'modular_women_Soldier.glb', name: { pt: 'Vanguarda Aco', en: 'Steel Vanguard' } },
+  ],
+};
 
-export const HAIR_STYLES = [
-  { id: 'bedhead',   label: { pt: 'Tatico',  en: 'Messy' } },
-  { id: 'bangslong', label: { pt: 'Longo',   en: 'Long' } },
-  { id: 'bob',       label: { pt: 'Lateral', en: 'Bob' } },
-  { id: 'buzzcut',   label: { pt: 'Raspado', en: 'Buzz' } }
-];
-
-export const HAIR_COLORS = [
-  { base: '#2a2628' }, // raven black
-  { base: '#694228' }, // dark chestnut
-  { base: '#b58438' }, // wheat gold
-  { base: '#993424' }, // forge auburn
-  { base: '#c4cad2' }, // ash silver
-  { base: '#347d78' }, // ichor teal
-  { base: '#693c8c' }, // rift violet
-  { base: '#4a5c3d' }  // moss green
-];
-
-export const SUIT_COLORS = [
-  { id: 'crimson', base: '#85362c' },
-  { id: 'slate',   base: '#405064' },
-  { id: 'moss',    base: '#345c42' },
-  { id: 'cobalt',  base: '#2e5380' },
-  { id: 'plum',    base: '#5e3570' },
-  { id: 'ochre',   base: '#946830' }
+export const ARMOR_TINTS = [
+  { id: 'default', hex: '#ffffff', name: { pt: 'Original', en: 'Original' } },
+  { id: 'slate',   hex: '#92adc8', name: { pt: 'Titanio', en: 'Titanium' } },
+  { id: 'crimson', hex: '#d87878', name: { pt: 'Carmesim', en: 'Crimson' } },
+  { id: 'cyan',    hex: '#78d8e8', name: { pt: 'Ciano', en: 'Cyan' } },
+  { id: 'violet',  hex: '#b88cf0', name: { pt: 'Vazio', en: 'Void' } },
+  { id: 'emerald', hex: '#7ce0b4', name: { pt: 'Esmeralda', en: 'Emerald' } },
+  { id: 'gold',    hex: '#e8c474', name: { pt: 'Ouro Solar', en: 'Solar Gold' } },
+  { id: 'obsidian',hex: '#6a7284', name: { pt: 'Obsidiana', en: 'Obsidian' } },
 ];
 
 export const ENERGY_COLORS = [
-  '#4cd4c0',
-  '#f08e35',
-  '#48d984',
-  '#b574f2',
-  '#e84858',
-  '#f0cf65'
+  { id: 'ember',   hex: '#ff8a30' },
+  { id: 'cyan',    hex: '#22eeff' },
+  { id: 'violet',  hex: '#b868ff' },
+  { id: 'emerald', hex: '#38f0b8' },
+  { id: 'crimson', hex: '#ff3c5c' },
+  { id: 'gold',    hex: '#ffd254' },
 ];
 
-// 3 Swappable Weapon Modes (Pixel-synced LPC weapon animations!)
-export const WEAPONS = {
-  melee:  { id: 'melee',  icon: 'sword',    name: { pt: 'Espada Termica', en: 'Thermal Blade' }, mastery: 'melee',  range: 1.75, atkCd: 0.72, color: '#f08e35' },
-  ranged: { id: 'ranged', icon: 'crossbow', name: { pt: 'Besta-Bobina',   en: 'Coil Crossbow' }, mastery: 'ranged', range: 5.2,  atkCd: 0.78, color: '#4cd4c0' },
-  arcane: { id: 'arcane', icon: 'staff',    name: { pt: 'Cajado de Icor', en: 'Ichor Staff' },   mastery: 'arcane', range: 4.8,  atkCd: 0.85, color: '#8ad8f0' }
+export const CLASSES = {
+  vanguard: {
+    id: 'vanguard',
+    name: { pt: 'EXO-VANGUARDA', en: 'EXO-VANGUARD' },
+    short: { pt: 'VANGUARDA', en: 'VANGUARD' },
+    role: { pt: 'Paladino Orbital · Tank / Melee Plasma', en: 'Orbital Paladin · Tank / Plasma Melee' },
+    accent: '#ff8a30',
+    defaultOutfit: { male: 'spacesuit', female: 'soldier' },
+    weapon: 'claymore',
+    offhand: 'shield',
+    range: 3.1,
+    atkCd: 0.85,
+    animIdle: 'Idle_Sword',
+    animAtk: 'Sword_Slash',
+    base: { hp: 170, mp: 75, atk: 18, def: 11, crit: 0.12, spd: 6.2 },
+    perLv: { hp: 28, mp: 9, atk: 4.5, def: 2.6 },
+    specs: [
+      { id: 'bastion', name: { pt: 'Bastiao', en: 'Bastion' }, desc: { pt: '+25% DEF, +15% HP Max e escudo mais forte', en: '+25% DEF, +15% Max HP and stronger shield' } },
+      { id: 'executioner', name: { pt: 'Carrasco', en: 'Executioner' }, desc: { pt: '+22% ATK, +10% Critico e golpes queimam', en: '+22% ATK, +10% Crit and strikes burn' } },
+    ],
+    skills: [
+      { id: 'v_slash',  unlockLv: 1,  cd: 3.5, mp: 14, icon: 'sk_plasma.png', name: { pt: 'CORTE', en: 'CLEAVE' }, mult: 1.9, aoe: 3.6, color: '#ff8a30' },
+      { id: 'v_aegis',  unlockLv: 6,  cd: 9.0, mp: 22, icon: 'sk_pulse.png',  name: { pt: 'EGIDE', en: 'AEGIS' },  shield: 0.42, dur: 5.5, color: '#22eeff' },
+      { id: 'v_leap',   unlockLv: 12, cd: 7.5, mp: 24, icon: 'sk_turret.png', name: { pt: 'SALTO', en: 'SLAM' },   mult: 2.5, aoe: 4.8, stun: 1.4, color: '#ff6430' },
+      { id: 'v_ult',    unlockLv: 18, cd: 16,  mp: 40, icon: 'sk_nova.png',   name: { pt: 'ULT',   en: 'ULT' },    mult: 4.1, aoe: 6.5, shield: 0.5, dur: 5, color: '#ffd254', isUlt: true },
+    ],
+  },
+  hunter: {
+    id: 'hunter',
+    name: { pt: 'CACADOR NEON', en: 'NEON HUNTER' },
+    short: { pt: 'CACADOR', en: 'HUNTER' },
+    role: { pt: 'Sniper Cibernetico · Ranged / Critico', en: 'Cyber Sniper · Ranged / Crit' },
+    accent: '#22eeff',
+    defaultOutfit: { male: 'punk', female: 'scifi' },
+    weapon: 'rifle',
+    offhand: null,
+    range: 7.6,
+    atkCd: 0.72,
+    animIdle: 'Idle_Gun_Pointing',
+    animAtk: 'Gun_Shoot',
+    base: { hp: 132, mp: 90, atk: 20, def: 7, crit: 0.22, spd: 6.9 },
+    perLv: { hp: 20, mp: 11, atk: 5.2, def: 1.6 },
+    specs: [
+      { id: 'marksman', name: { pt: 'Atirador', en: 'Marksman' }, desc: { pt: '+18% Critico, +20% Alcance e dano perfurante', en: '+18% Crit, +20% Range and piercing rounds' } },
+      { id: 'phantom',  name: { pt: 'Fantasma', en: 'Phantom' },  desc: { pt: '+18% Velocidade e tiros abrandam inimigos', en: '+18% Move Speed and shots slow targets' } },
+    ],
+    skills: [
+      { id: 'h_burst', unlockLv: 1,  cd: 3.2, mp: 15, icon: 'sk_plasma.png', name: { pt: 'RAJADA', en: 'BURST' },  mult: 2.1, range: 8.5, beam: true, color: '#22eeff' },
+      { id: 'h_stasis',unlockLv: 6,  cd: 7.0, mp: 20, icon: 'sk_pulse.png',  name: { pt: 'ESTASE', en: 'STASIS' }, mult: 1.6, aoe: 4.5, stun: 2.0, color: '#48d8ff' },
+      { id: 'h_snipe', unlockLv: 12, cd: 8.0, mp: 26, icon: 'sk_turret.png', name: { pt: 'RAIL',   en: 'RAIL' },   mult: 3.3, range: 10.5, beam: true, color: '#88f8ff' },
+      { id: 'h_ult',   unlockLv: 18, cd: 16,  mp: 42, icon: 'sk_nova.png',   name: { pt: 'ULT',    en: 'ULT' },    mult: 4.4, aoe: 7.2, color: '#ffd254', isUlt: true },
+    ],
+  },
+  arcanist: {
+    id: 'arcanist',
+    name: { pt: 'ARCANISTA VAZIO', en: 'VOID ARCANIST' },
+    short: { pt: 'ARCANISTA', en: 'ARCANIST' },
+    role: { pt: 'Mago Astral · Cristais & Magia em Area', en: 'Astral Mage · Crystals & AoE Burst' },
+    accent: '#c078ff',
+    defaultOutfit: { male: 'punk', female: 'witch' },
+    weapon: 'spear',
+    offhand: null,
+    hasCrystals: true,
+    range: 6.8,
+    atkCd: 0.88,
+    animIdle: 'Idle_Neutral',
+    animAtk: 'Gun_Shoot',
+    base: { hp: 125, mp: 135, atk: 22, def: 6, crit: 0.16, spd: 6.4 },
+    perLv: { hp: 18, mp: 17, atk: 5.6, def: 1.5 },
+    specs: [
+      { id: 'rupture', name: { pt: 'Ruptura', en: 'Rupture' }, desc: { pt: '+26% Dano de Skills e -20% Cooldown', en: '+26% Skill Damage and -20% Cooldown' } },
+      { id: 'siphon',  name: { pt: 'Sifao',   en: 'Siphon' },  desc: { pt: 'Skills curam 18% do dano causado e +30% Mana', en: 'Skills heal 18% of damage dealt and +30% Mana' } },
+    ],
+    skills: [
+      { id: 'a_nova',  unlockLv: 1,  cd: 3.8, mp: 18, icon: 'sk_nova.png',   name: { pt: 'NOVA',   en: 'NOVA' },   mult: 2.2, aoe: 4.8, color: '#c078ff' },
+      { id: 'a_drain', unlockLv: 6,  cd: 7.5, mp: 22, icon: 'sk_pulse.png',  name: { pt: 'SIFAO',  en: 'SIPHON' }, mult: 2.0, range: 7.5, healPct: 0.32, beam: true, color: '#d888ff' },
+      { id: 'a_rift',  unlockLv: 12, cd: 8.5, mp: 30, icon: 'sk_plasma.png', name: { pt: 'FENDA',  en: 'RIFT' },   mult: 3.2, aoe: 5.5, stun: 1.3, color: '#8860ff' },
+      { id: 'a_ult',   unlockLv: 18, cd: 16,  mp: 48, icon: 'sk_turret.png', name: { pt: 'ULT',    en: 'ULT' },    mult: 4.8, aoe: 7.8, healPct: 0.25, color: '#ffd254', isUlt: true },
+    ],
+  },
+  technomancer: {
+    id: 'technomancer',
+    name: { pt: 'TECNOMANTE', en: 'TECHNOMANCER' },
+    short: { pt: 'TECNOMANTE', en: 'TECHNO' },
+    role: { pt: 'Artifice do Nucleo · Foice + Drone IA', en: 'Core Artificer · Scythe + AI Drone' },
+    accent: '#38f0b8',
+    defaultOutfit: { male: 'swat', female: 'soldier' },
+    weapon: 'scythe',
+    offhand: null,
+    hasDrone: true,
+    range: 3.6,
+    atkCd: 0.78,
+    animIdle: 'Idle_Sword',
+    animAtk: 'Sword_Slash',
+    base: { hp: 152, mp: 105, atk: 19, def: 9, crit: 0.16, spd: 6.5 },
+    perLv: { hp: 24, mp: 13, atk: 4.8, def: 2.1 },
+    specs: [
+      { id: 'swarm',     name: { pt: 'Enxame',      en: 'Swarm' },     desc: { pt: 'Drone IA ataca 2x mais rapido e regenera HP', en: 'AI Drone fires 2x faster and regens HP' } },
+      { id: 'overclock', name: { pt: 'Sobretensao', en: 'Overclock' }, desc: { pt: '+25% Vel. Ataque e Golpes EMP em area', en: '+25% Attack Speed and AoE EMP strikes' } },
+    ],
+    skills: [
+      { id: 't_arc',  unlockLv: 1,  cd: 3.4, mp: 15, icon: 'sk_plasma.png', name: { pt: 'VOLT',   en: 'VOLT' },   mult: 2.0, aoe: 4.0, color: '#38f0b8' },
+      { id: 't_emp',  unlockLv: 6,  cd: 8.0, mp: 22, icon: 'sk_pulse.png',  name: { pt: 'EMP',    en: 'EMP' },    mult: 1.9, aoe: 5.2, stun: 1.8, color: '#48ffd0' },
+      { id: 't_over', unlockLv: 12, cd: 9.0, mp: 24, icon: 'sk_turret.png', name: { pt: 'DRONE',  en: 'DRONE' },  mult: 2.9, range: 8.0, beam: true, healPct: 0.2, color: '#22eeff' },
+      { id: 't_ult',  unlockLv: 18, cd: 16,  mp: 44, icon: 'sk_nova.png',   name: { pt: 'ULT',    en: 'ULT' },    mult: 4.3, aoe: 7.0, shield: 0.35, dur: 5, color: '#ffd254', isUlt: true },
+    ],
+  },
 };
 
-export const ACTIVE_MODULES = {
-  sk_plasma: {
-    id: 'sk_plasma', icon: 'sk_plasma',
-    name: { pt: 'Corte da Forja', en: 'Forge Cleave' },
-    short: { pt: 'CORTE', en: 'CLEAVE' },
-    kind: 'tech', cap: 2, mp: 16, cd: 4.4, reqLv: 1, price: 0,
-    desc: (mk, lang) => lang === 'en'
-      ? `Fiery spinning blade sweep in AoE (${Math.round((1.7 + mk * 0.25) * 100)}% ATK).`
-      : `Corte giratorio incandescente em area (${Math.round((1.7 + mk * 0.25) * 100)}% ATK).`
-  },
-  sk_triple: {
-    id: 'sk_triple', icon: 'sk_triple',
-    name: { pt: 'Saraivada de Bobina', en: 'Coil Volley' },
-    short: { pt: 'RAJADA', en: 'VOLLEY' },
-    kind: 'tech', cap: 2, mp: 18, cd: 4.6, reqLv: 1, price: 0,
-    desc: (mk, lang) => lang === 'en'
-      ? `Fires ${2 + Math.min(3, mk)} ichor-charged bolts (${Math.round((1.35 + mk * 0.22) * 100)}% ATK).`
-      : `Dispara ${2 + Math.min(3, mk)} virotes carregados de Icor (${Math.round((1.35 + mk * 0.22) * 100)}% ATK).`
-  },
-  sk_nova: {
-    id: 'sk_nova', icon: 'sk_nova',
-    name: { pt: 'Ruptura de Icor', en: 'Ichor Nova' },
-    short: { pt: 'NOVA', en: 'NOVA' },
-    kind: 'arc', cap: 3, mp: 22, cd: 5.0, reqLv: 1, price: 0,
-    desc: (mk, lang) => lang === 'en'
-      ? `Arcane ichor shockwave at target (${Math.round((1.85 + mk * 0.28) * 100)}% ATK).`
-      : `Explosao runica de Icor no alvo (${Math.round((1.85 + mk * 0.28) * 100)}% ATK).`
-  },
-  sk_blink: {
-    id: 'sk_blink', icon: 'sk_blink',
-    name: { pt: 'Passo da Fenda', en: 'Rift Dash' },
-    short: { pt: 'PASSO', en: 'DASH' },
-    kind: 'arc', cap: 2, mp: 14, cd: 4.0, reqLv: 7, price: 240,
-    desc: (mk, lang) => lang === 'en'
-      ? `Short blink toward target/facing + impact (${Math.round((1.3 + mk * 0.25) * 100)}% ATK).`
-      : `Avanco curto para o alvo/direcao + impacto (${Math.round((1.3 + mk * 0.25) * 100)}% ATK).`
-  },
-  sk_pulse: {
-    id: 'sk_pulse', icon: 'sk_pulse',
-    name: { pt: 'Egide da Caldeira', en: 'Boiler Aegis' },
-    short: { pt: 'EGIDE', en: 'AEGIS' },
-    kind: 'tech', cap: 2, mp: 20, cd: 6.5, reqLv: 7, price: 280,
-    desc: (mk, lang) => lang === 'en'
-      ? `Restores ${45 + mk * 22} HP and raises iron ward (+16 DEF for 4.5s).`
-      : `Restaura ${45 + mk * 22} HP e ergue barreira de ferro (+16 DEF por 4.5s).`
-  },
-  sk_turret: {
-    id: 'sk_turret', icon: 'sk_turret',
-    name: { pt: 'Aranha-Sentinela', en: 'Clockwork Turret' },
-    short: { pt: 'TORRE', en: 'TURRET' },
-    kind: 'tech', cap: 3, mp: 26, cd: 9.0, reqLv: 12, price: 580,
-    desc: (mk, lang) => lang === 'en'
-      ? `Deploys an autonomous brass spider turret for ${8 + mk * 2}s.`
-      : `Invoca aranha mecanica de latao por ${8 + mk * 2}s que atira nos inimigos.`
-  }
-};
-
-export const PASSIVE_MODULES = {
-  p_ricochet: {
-    id: 'p_ricochet',
-    name: { pt: 'Selo Ricochete', en: 'Ricochet Seal' },
-    kind: 'tech', cap: 2, reqLv: 2, price: 0,
-    desc: (mk, lang) => lang === 'en'
-      ? `Attacks arc to 1 nearby enemy (${35 + mk * 12}% damage).`
-      : `Ataques saltam para 1 inimigo proximo (${35 + mk * 12}% de dano).`
-  },
-  p_vamp: {
-    id: 'p_vamp',
-    name: { pt: 'Runa Sanguessuga', en: 'Leech Rune' },
-    kind: 'arc', cap: 2, reqLv: 2, price: 0,
-    desc: (mk, lang) => lang === 'en'
-      ? `Converts ${8 + mk * 3}% of damage dealt into HP.`
-      : `Converte ${8 + mk * 3}% do dano causado em cura de HP.`
-  },
-  p_cryo: {
-    id: 'p_cryo',
-    name: { pt: 'Bobina Glacial', en: 'Frost Coil' },
-    kind: 'tech', cap: 2, reqLv: 4, price: 180,
-    desc: (mk, lang) => lang === 'en'
-      ? `Chills foes (-${30 + mk * 6}% speed) and grants +${5 + mk * 4} ATK.`
-      : `Aplica gelo (-${30 + mk * 6}% velocidade) e concede +${5 + mk * 4} ATK.`
-  },
-  p_siphon: {
-    id: 'p_siphon',
-    name: { pt: 'Sifao de Icor', en: 'Ichor Siphon' },
-    kind: 'arc', cap: 2, reqLv: 5, price: 220,
-    desc: (mk, lang) => lang === 'en'
-      ? `Restores +${6 + mk * 3} MP per kill and +${10 + mk * 5}% XP gained.`
-      : `Recupera +${6 + mk * 3} MP por abate e +${10 + mk * 5}% XP ganho.`
-  },
-  p_thorns: {
-    id: 'p_thorns',
-    name: { pt: 'Placa Reativa', en: 'Reactive Plate' },
-    kind: 'tech', cap: 2, reqLv: 6, price: 260,
-    desc: (mk, lang) => lang === 'en'
-      ? `When hit, releases an iron spark blast (${18 + mk * 11} AoE dmg).`
-      : `Ao sofrer dano, libera descarga de choque (${18 + mk * 11} dano em area).`
-  },
-  p_crit: {
-    id: 'p_crit',
-    name: { pt: 'Condensador Critico', en: 'Critical Capacitor' },
-    kind: 'tech', cap: 3, reqLv: 8, price: 380,
-    desc: (mk, lang) => lang === 'en'
-      ? `+${16 + mk * 5}% Crit chance & +25% crit damage (costs 2 MP/hit).`
-      : `+${16 + mk * 5}% Critico e +25% dano critico (gasta 2 MP/golpe).`
-  },
-  p_echo: {
-    id: 'p_echo',
-    name: { pt: 'Glifo Eco Runico', en: 'Runic Echo Glyph' },
-    kind: 'arc', cap: 3, reqLv: 9, price: 420,
-    desc: (mk, lang) => lang === 'en'
-      ? `-${12 + mk * 4}% skill cooldowns & +${14 + mk * 6}% skill damage.`
-      : `-${12 + mk * 4}% recarga em skills e +${14 + mk * 6}% dano de skills.`
-  },
-  p_overload: {
-    id: 'p_overload',
-    name: { pt: 'Nucleo Relampago', en: 'Arc Reactor Core' },
-    kind: 'arc', cap: 3, reqLv: 12, price: 650,
-    desc: (mk, lang) => lang === 'en'
-      ? `Every 4th hit triggers an extra ichor lightning strike (+${55 + mk * 18}% ATK).`
-      : `A cada 4 golpes, dispara raio de Icor extra (+${55 + mk * 18}% ATK).`
-  }
-};
-
-// 4 Vertical Gear Tiers (Equipping a_t1..a_t4 visibly changes your LPC paper-doll armor layer!)
-export const GEAR_DB = {
-  w_t1: { id: 'w_t1', name: { pt: 'Espada de Sucata T1',    en: 'Scrap Blade T1' },      tier: 1, slot: 'weapon', reqLv: 1,  atk: 8,  def: 1,  price: 90,   tint: '#e89848' },
-  w_t2: { id: 'w_t2', name: { pt: 'Sabre de Cobre T2',      en: 'Copper Sabre T2' },     tier: 2, slot: 'weapon', reqLv: 6,  atk: 19, def: 3,  price: 380,  tint: '#4cd4c0' },
-  w_t3: { id: 'w_t3', name: { pt: 'Alabarda de Forja T3',   en: 'Forge Halberd T3' },    tier: 3, slot: 'weapon', reqLv: 11, atk: 36, def: 6,  price: 1150, tint: '#b574f2' },
-  w_t4: { id: 'w_t4', name: { pt: 'Lamina do Casco T4',     en: 'Hullbreaker T4' },      tier: 4, slot: 'weapon', reqLv: 16, atk: 62, def: 11, price: 3200, tint: '#f0cf65' },
-
-  a_t1: { id: 'a_t1', name: { pt: 'Couraca de Couro T1',    en: 'Scout Leather T1' },    tier: 1, slot: 'armor',  reqLv: 1,  atk: 0,  def: 6,  hp: 35,  price: 100 },
-  a_t2: { id: 'a_t2', name: { pt: 'Cota de Malha T2',       en: 'Iron Chainmail T2' },   tier: 2, slot: 'armor',  reqLv: 6,  atk: 3,  def: 15, hp: 110, price: 420 },
-  a_t3: { id: 'a_t3', name: { pt: 'Armadura da Caldeira T3',en: 'Boiler Legion T3' },    tier: 3, slot: 'armor',  reqLv: 11, atk: 8,  def: 28, hp: 240, price: 1300 },
-  a_t4: { id: 'a_t4', name: { pt: 'Placa da Queda T4',      en: 'Fallen Plate T4' },     tier: 4, slot: 'armor',  reqLv: 16, atk: 16, def: 46, hp: 460, price: 3600 },
-
-  c_t1: { id: 'c_t1', name: { pt: 'Valvula Simples T1',     en: 'Iron Valve T1' },       tier: 1, slot: 'core',   reqLv: 2,  atk: 2,  def: 2,  mp: 20,  cap: 2, price: 140 },
-  c_t2: { id: 'c_t2', name: { pt: 'Condutor de Icor T2',    en: 'Ichor Conduit T2' },    tier: 2, slot: 'core',   reqLv: 6,  atk: 6,  def: 5,  mp: 55,  cap: 4, price: 480 },
-  c_t3: { id: 'c_t3', name: { pt: 'Turbina Runica T3',      en: 'Runic Turbine T3' },    tier: 3, slot: 'core',   reqLv: 11, atk: 13, def: 10, mp: 110, cap: 6, price: 1450 },
-  c_t4: { id: 'c_t4', name: { pt: 'Coracao de Reator T4',   en: 'Reactor Heart T4' },    tier: 4, slot: 'core',   reqLv: 16, atk: 24, def: 18, mp: 190, cap: 8, price: 3900 },
-
-  r_t1: { id: 'r_t1', name: { pt: 'Selo de Escoria T1',     en: 'Slag Charm T1' },       tier: 1, slot: 'relic',  reqLv: 3,  atk: 4,  def: 3,  hp: 20,  price: 150 },
-  r_t2: { id: 'r_t2', name: { pt: 'Medalhao do Circulo T2', en: 'Circle Medallion T2' }, tier: 2, slot: 'relic',  reqLv: 7,  atk: 10, def: 7,  hp: 60,  price: 520 },
-  r_t3: { id: 'r_t3', name: { pt: 'Reliquia de Latao T3',   en: 'Brass Relic T3' },      tier: 3, slot: 'relic',  reqLv: 12, atk: 20, def: 14, hp: 140, price: 1550 },
-  r_t4: { id: 'r_t4', name: { pt: 'Estilhaco Orbital T4',   en: 'Orbital Shard T4' },    tier: 4, slot: 'relic',  reqLv: 17, atk: 35, def: 24, hp: 280, price: 4200 }
-};
-
-export function gearStats(itemObj) {
-  if (!itemObj) return { atk: 0, def: 0, hp: 0, mp: 0, cap: 0 };
-  const base = GEAR_DB[itemObj.id];
-  if (!base) return { atk: 0, def: 0, hp: 0, mp: 0, cap: 0 };
-  const plus = itemObj.plus || 0;
-  const mult = 1 + plus * 0.16;
-  return {
-    atk: Math.round((base.atk || 0) * mult),
-    def: Math.round((base.def || 0) * mult),
-    hp: Math.round((base.hp || 0) * mult),
-    mp: Math.round((base.mp || 0) * mult),
-    cap: base.cap || 0
-  };
-}
-
-// Enemy Roster Lv 1 -> Lv 19 (11 standardized 4-direction human-pixeled monster sheets!)
-export const MOB_TYPES = {
-  dummy:       { id: 'dummy',       sprite: 'dummy',      cell: 64, drawSz: 52, name: { pt: 'Boneco de Treino',   en: 'Training Dummy' },   lv: 1,  hp: 9999, atk: 0,   def: 1,  xp: 0,    cr: [0,0],     fr: [0,0], nc: 0,    spd: 0,   aggro: 0,   ranged: false, acc: '#4cd4c0', sz: 14, isDummy: true, drops: [] },
-  slime:       { id: 'slime',       sprite: 'slime',      cell: 64, drawSz: 52, name: { pt: 'Lesma de Oleo',      en: 'Oil Slime' },        lv: 1,  hp: 58,   atk: 7,   def: 1,  xp: 30,   cr: [9,16],    fr: [1,2], nc: 0,    spd: 1.7, aggro: 3.6, ranged: false, acc: '#4cd4c0', sz: 13, drops: ['w_t1', 'a_t1'] },
-  drone:       { id: 'drone',       sprite: 'probe',      cell: 64, drawSz: 48, name: { pt: 'Sonda Avariada',     en: 'Broken Probe' },     lv: 2,  hp: 92,   atk: 11,  def: 3,  xp: 52,   cr: [15,25],   fr: [1,2], nc: 0,    spd: 2.1, aggro: 4.5, ranged: true,  acc: '#4cd4c0', sz: 13, drops: ['a_t1', 'c_t1'] },
-  drone_alpha: { id: 'drone_alpha', sprite: 'spider',     cell: 64, drawSz: 58, name: { pt: 'Vigia Enferrujado',  en: 'Rusted Watcher' },   lv: 3,  hp: 155,  atk: 16,  def: 5,  xp: 115,  cr: [32,48],   fr: [3,4], nc: 0.35, spd: 2.2, aggro: 4.8, ranged: false, acc: '#f08e35', sz: 16, isMini: true, drops: ['c_t1', 'r_t1'] },
-  stalker:     { id: 'stalker',     sprite: 'hound',      cell: 72, drawSz: 58, name: { pt: 'Cao de Fenda',       en: 'Rift Hound' },       lv: 4,  hp: 190,  atk: 21,  def: 6,  xp: 140,  cr: [30,50],   fr: [2,3], nc: 0.1,  spd: 2.7, aggro: 5.0, ranged: false, acc: '#4cd4c0', sz: 15, drops: ['r_t1', 'w_t1'] },
-  boss_lv5:    { id: 'boss_lv5',    sprite: 'boar_boss',  cell: 80, drawSz: 74, name: { pt: 'FERA DA FORNALHA',   en: 'FURNACE BEAST' },    lv: 5,  hp: 460,  atk: 30,  def: 10, xp: 420,  cr: [110,160], fr: [5,8], nc: 1.0,  spd: 2.5, aggro: 6.2, ranged: false, acc: '#f08e35', sz: 20, isBoss: true, drops: ['w_t2', 'c_t1'] },
-
-  wolf:        { id: 'wolf',        sprite: 'hound',      cell: 72, drawSz: 62, name: { pt: 'Cao de Fio',         en: 'Coil Hound' },       lv: 6,  hp: 310,  atk: 34,  def: 11, xp: 260,  cr: [48,76],   fr: [2,4], nc: 0.12, spd: 2.8, aggro: 5.2, ranged: false, acc: '#4cd4c0', sz: 15, drops: ['w_t2', 'a_t2'] },
-  sentinel:    { id: 'sentinel',    sprite: 'hollow',     cell: 64, drawSz: 58, name: { pt: 'Soldado Oco',        en: 'Hollow Soldier' },   lv: 8,  hp: 490,  atk: 48,  def: 17, xp: 440,  cr: [72,115],  fr: [3,5], nc: 0.18, spd: 2.0, aggro: 5.4, ranged: false, acc: '#4cd4c0', sz: 15, drops: ['a_t2', 'c_t2', 'r_t2'] },
-  technomage:  { id: 'technomage',  sprite: 'wraith',     cell: 80, drawSz: 62, name: { pt: 'Acolito da Fuga',    en: 'Leak Acolyte' },     lv: 9,  hp: 590,  atk: 58,  def: 19, xp: 580,  cr: [90,140],  fr: [4,6], nc: 0.22, spd: 2.2, aggro: 5.6, ranged: true,  acc: '#b574f2', sz: 16, drops: ['c_t2', 'r_t2'] },
-  boss_lv10:   { id: 'boss_lv10',   sprite: 'golem',      cell: 96, drawSz: 82, name: { pt: 'CAPATAZ DA CALDEIRA',en: 'BOILER FOREMAN' },   lv: 10, hp: 1480, atk: 74,  def: 26, xp: 1850, cr: [290,420], fr: [10,15],nc: 1.0, spd: 1.8, aggro: 6.8, ranged: true,  acc: '#f08e35', sz: 22, isBoss: true, drops: ['w_t3', 'a_t2', 'c_t2'] },
-
-  automaton:   { id: 'automaton',   sprite: 'spider',     cell: 64, drawSz: 62, name: { pt: 'Automato de Escoria',en: 'Slag Automaton' },   lv: 12, hp: 960,  atk: 86,  def: 31, xp: 1150, cr: [150,230], fr: [5,8], nc: 0.25, spd: 2.1, aggro: 5.5, ranged: true,  acc: '#4cd4c0', sz: 16, drops: ['w_t3', 'a_t3'] },
-  golem:       { id: 'golem',       sprite: 'golem',      cell: 96, drawSz: 72, name: { pt: 'Golem de Cobre',     en: 'Copper Golem' },     lv: 13, hp: 1280, atk: 102, def: 38, xp: 1550, cr: [195,290], fr: [6,10],nc: 0.3,  spd: 1.6, aggro: 5.2, ranged: false, acc: '#f08e35', sz: 19, drops: ['a_t3', 'c_t3', 'r_t3'] },
-  boss_lv15:   { id: 'boss_lv15',   sprite: 'golem_dark', cell: 96, drawSz: 88, name: { pt: 'GUARDIAO DO EIXO',   en: 'AXLE WARDEN' },      lv: 15, hp: 3200, atk: 132, def: 46, xp: 4900, cr: [620,880], fr: [16,24],nc: 1.0, spd: 2.0, aggro: 7.0, ranged: true,  acc: '#ff662e', sz: 24, isBoss: true, drops: ['w_t4', 'a_t3', 'c_t3'] },
-
-  wraith:      { id: 'wraith',      sprite: 'wraith',     cell: 80, drawSz: 68, name: { pt: 'Espectro de Chumbo', en: 'Lead Wraith' },      lv: 16, hp: 1950, atk: 148, def: 48, xp: 2900, cr: [310,460], fr: [8,13],nc: 0.35, spd: 2.7, aggro: 6.0, ranged: true,  acc: '#b574f2', sz: 17, drops: ['w_t4', 'a_t4', 'c_t4'] },
-  guard:       { id: 'guard',       sprite: 'hollow',     cell: 64, drawSz: 66, name: { pt: 'Cavaleiro da Queda', en: 'Knight of the Fall' },lv: 18, hp: 2750, atk: 185, def: 62, xp: 4600, cr: [440,650], fr: [11,16],nc: 0.45, spd: 2.4, aggro: 6.2, ranged: true,  acc: '#f0cf65', sz: 18, drops: ['a_t4', 'c_t4', 'r_t4'] },
-  boss_lv19:   { id: 'boss_lv19',   sprite: 'heart_boss', cell: 96, drawSz: 96, name: { pt: 'O CORACAO FENDIDO',  en: 'THE FRACTURED HEART' },lv: 19, hp: 7200, atk: 230, def: 74, xp: 15000, cr: [1500,2200], fr: [28,40], nc: 1.0, spd: 2.2, aggro: 7.8, ranged: true, acc: '#4cd4c0', sz: 26, isBoss: true, drops: ['w_t4', 'a_t4', 'c_t4', 'r_t4'] }
-};
-
-export const TUTORIAL_STEPS = [
-  { id: 0, title: { pt: 'Fale com Tome', en: 'Speak to Tome' },       desc: { pt: 'Aproxime-se do Sondador Tome no centro do Burgo.', en: 'Walk to Scout Tome in the center of Boiler Keep.' } },
-  { id: 1, title: { pt: 'Treino de Lamina', en: 'Blade Calibration' },desc: { pt: 'Toque no Boneco de Treino ou no botao AUTO para atacar.', en: 'Tap the Training Dummy or the AUTO button to strike.' } },
-  { id: 2, title: { pt: 'Mato das Vigas', en: 'Girder Woods' },       desc: { pt: 'Saia pelo portao Norte/Oeste e derrote 4 Lesmas de Oleo.', en: 'Exit the North/West gate and slay 4 Oil Slimes.' } },
-  { id: 3, title: { pt: 'Arnes de Reliquia', en: 'Relic Harness' },   desc: { pt: 'Abra o ARNES (topo direito) e encaixe o Selo Ricochete.', en: 'Open HARNESS (top-right) and socket Ricochet Seal.' } },
-  { id: 4, title: { pt: 'Batismo de Ferro', en: 'Iron Baptism' },     desc: { pt: 'Derrote o Vigia Enferrujado (Lv 3) ao Norte e cure na Irma Madalena.', en: 'Slay Rusted Watcher (Lv 3) North and heal at Sister Madalena.' } }
+export const SECTORS = [
+  { id: 'citadel',  name: { pt: 'CIDADELA ORBITAL', en: 'ORBITAL CITADEL' }, lvRange: 'SAFE', safe: true,  cx: 0,   cz: 0,   radius: 15, spawn: { x: 0, z: 3 },   color: '#38e8ff' },
+  { id: 'circuits', name: { pt: 'SETOR CIRCUITOS',  en: 'CIRCUIT SECTOR'  }, lvRange: '1-5',  safe: false, cx: 28,  cz: 0,   radius: 18, spawn: { x: 18, z: 0 },  color: '#48f0b8' },
+  { id: 'rift',     name: { pt: 'FENDA BASALTO',    en: 'BASALT RIFT'     }, lvRange: '6-12', safe: false, cx: -28, cz: 0,   radius: 19, spawn: { x: -18, z: 0 }, color: '#c078ff' },
+  { id: 'voidcore', name: { pt: 'NUCLEO DO VAZIO',  en: 'VOID CORE'       }, lvRange: '13-20',safe: false, cx: 0,   cz: -30, radius: 19, spawn: { x: 0, z: -18 }, color: '#ff6450' },
 ];
 
-export const BOUNTIES_DB = [
-  { id: 'b1', minLv: 1,  title: { pt: 'Caca T1: Mato das Vigas',      en: 'T1 Hunt: Girder Woods' },      desc: { pt: 'Derrote 8 Lesmas, Sondas ou Caes.',           en: 'Slay 8 Slimes, Probes, or Hounds.' },        targets: ['slime','drone','stalker'], req: 8,  xp: 280,   cr: 160,  fr: 5,  nc: 0 },
-  { id: 'b2', minLv: 4,  title: { pt: 'Caca T1: Fera da Fornalha',    en: 'T1 Boss: Furnace Beast' },     desc: { pt: 'Derrote a Fera da Fornalha (Lv 5).',          en: 'Slay Boss Furnace Beast (Lv 5).' },          targets: ['boss_lv5'],                req: 1,  xp: 650,   cr: 320,  fr: 10, nc: 1 },
-  { id: 'b3', minLv: 6,  title: { pt: 'Caca T2: Valas do Casco',      en: 'T2 Hunt: Hull Trenches' },     desc: { pt: 'Derrote 10 Caes, Soldados Ocos ou Acolitos.', en: 'Slay 10 Hounds, Hollows, or Acolytes.' },    targets: ['wolf','sentinel','technomage'], req: 10, xp: 2400, cr: 680, fr: 14, nc: 1 },
-  { id: 'b4', minLv: 10, title: { pt: 'Caca T2: Capataz',             en: 'T2 Boss: Boiler Foreman' },    desc: { pt: 'Derrote o Capataz da Caldeira (Lv 10).',      en: 'Slay Boss Boiler Foreman (Lv 10).' },        targets: ['boss_lv10'],               req: 1,  xp: 4500,  cr: 1100, fr: 20, nc: 2 },
-  { id: 'b5', minLv: 11, title: { pt: 'Caca T3: Cripta Turbinas',     en: 'T3 Hunt: Turbine Crypt' },     desc: { pt: 'Derrote 12 Automatos ou Golens de Cobre.',    en: 'Slay 12 Automatons or Copper Golems.' },     targets: ['automaton','golem'],       req: 12, xp: 9800,  cr: 1900, fr: 26, nc: 2 },
-  { id: 'b6', minLv: 15, title: { pt: 'Caca T4: Fenda do Nucleo',     en: 'T4 Hunt: Core Rift' },         desc: { pt: 'Derrote 10 Espectros ou Cavaleiros.',         en: 'Slay 10 Lead Wraiths or Fallen Knights.' },  targets: ['wraith','guard'],          req: 10, xp: 24000, cr: 4200, fr: 38, nc: 4 },
-  { id: 'b7', minLv: 17, title: { pt: 'Contrato Final: Lv 19',        en: 'Final Bounty: Lv 19 Boss' },   desc: { pt: 'Derrote O Coracao Fendido (Lv 19).',          en: 'Slay The Fractured Heart (Lv 19).' },        targets: ['boss_lv19'],               req: 1,  xp: 48000, cr: 9000, fr: 60, nc: 8 }
+export const ENEMY_TEMPLATES = {
+  scout_drone: {
+    id: 'scout_drone', sector: 'circuits', lv: 1, model: 'cyberpunk_pack_Enemy_Flying_Gun.glb', scale: 0.48, yOff: 1.35,
+    name: { pt: 'Drone Batedor', en: 'Scout Drone' },
+    hp: 68, atk: 9, def: 2, xp: 34, gold: 14, ichor: 2, speed: 3.3, range: 4.5, ranged: true, tint: '#6ce8ff',
+  },
+  circuit_bot: {
+    id: 'circuit_bot', sector: 'circuits', lv: 3, model: 'cyberpunk_pack_Enemy_2Legs_Gun.glb', scale: 0.65, yOff: 0,
+    name: { pt: 'Sentinela Circuito', en: 'Circuit Sentinel' },
+    hp: 135, atk: 16, def: 5, xp: 68, gold: 28, ichor: 4, speed: 3.6, range: 2.6, ranged: false, tint: '#48f0b8',
+  },
+  alpha_drone: {
+    id: 'alpha_drone', sector: 'circuits', lv: 5, boss: true, model: 'cyberpunk_pack_Enemy_Large_Gun.glb', scale: 0.88, yOff: 0,
+    name: { pt: 'BOSS: Matriz Alfa', en: 'BOSS: Alpha Matrix' },
+    hp: 420, atk: 28, def: 9, xp: 240, gold: 120, ichor: 18, seals: 1, speed: 3.2, range: 3.2, tint: '#ffb848',
+  },
+  rift_walker: {
+    id: 'rift_walker', sector: 'rift', lv: 7, model: 'cyberpunk_pack_Enemy_2Legs_Gun.glb', scale: 0.72, yOff: 0,
+    name: { pt: 'Caminhante Fenda', en: 'Rift Walker' },
+    hp: 290, atk: 32, def: 12, xp: 145, gold: 56, ichor: 8, speed: 3.9, range: 2.8, tint: '#b878ff',
+  },
+  void_wisp: {
+    id: 'void_wisp', sector: 'rift', lv: 9, model: 'cyberpunk_pack_Enemy_Flying_Gun.glb', scale: 0.58, yOff: 1.45,
+    name: { pt: 'Orbe do Vazio', en: 'Void Drone' },
+    hp: 360, atk: 40, def: 14, xp: 195, gold: 74, ichor: 11, speed: 4.1, range: 5.5, ranged: true, tint: '#d470ff',
+  },
+  mech_colossus: {
+    id: 'mech_colossus', sector: 'rift', lv: 12, boss: true, model: 'cyberpunk_pack_Enemy_Large_Gun.glb', scale: 1.08, yOff: 0,
+    name: { pt: 'BOSS: Mecha Colosso', en: 'BOSS: Mech Colossus' },
+    hp: 1150, atk: 58, def: 20, xp: 620, gold: 280, ichor: 35, seals: 2, speed: 3.3, range: 3.6, tint: '#ff5270',
+  },
+  orbital_exec: {
+    id: 'orbital_exec', sector: 'voidcore', lv: 15, model: 'cyberpunk_pack_Enemy_2Legs_Gun.glb', scale: 0.80, yOff: 0,
+    name: { pt: 'Executor Orbital', en: 'Orbital Executor' },
+    hp: 780, atk: 74, def: 28, xp: 410, gold: 145, ichor: 22, speed: 4.3, range: 3.0, tint: '#ff8040',
+  },
+  core_titan: {
+    id: 'core_titan', sector: 'voidcore', lv: 20, boss: true, model: 'cyberpunk_pack_Enemy_Large_Gun.glb', scale: 1.32, yOff: 0,
+    name: { pt: 'WORLD BOSS: Nucleo Colosso', en: 'WORLD BOSS: Core Colossus' },
+    hp: 3200, atk: 115, def: 42, xp: 1900, gold: 850, ichor: 95, seals: 5, speed: 3.5, range: 4.0, tint: '#ff3448',
+  },
+};
+
+export const ITEMS_CATALOG = [
+  // Weapons (scale ATK + Crit)
+  { id: 'w_t1', slot: 'weapon', tier: 1, reqLv: 1,  atk: 8,  crit: 0.02, price: 80,   icon: 'sword.png',   name: { pt: 'Lamina de Sucata Mk.I', en: 'Scrap Blade Mk.I' } },
+  { id: 'w_t2', slot: 'weapon', tier: 2, reqLv: 5,  atk: 19, crit: 0.04, price: 260,  icon: 'sword.png',   name: { pt: 'Foco de Circuito Mk.II', en: 'Circuit Focus Mk.II' } },
+  { id: 'w_t3', slot: 'weapon', tier: 3, reqLv: 10, atk: 36, crit: 0.07, price: 680,  icon: 'sk_plasma.png', name: { pt: 'Arma de Plasma Fenda Mk.III', en: 'Rift Plasma Arm Mk.III' } },
+  { id: 'w_t4', slot: 'weapon', tier: 4, reqLv: 15, atk: 62, crit: 0.11, price: 1500, icon: 'sk_nova.png', name: { pt: 'Reliquia do Nucleo Mk.IV', en: 'Core Relic Arm Mk.IV' } },
+  // Armors (scale DEF + HP + visual tint upgrade)
+  { id: 'a_t1', slot: 'armor', tier: 1, reqLv: 1,  def: 6,  hp: 40,  price: 75,   icon: 'harness.png', name: { pt: 'Placas de Recruta T1', en: 'Recruit Plating T1' } },
+  { id: 'a_t2', slot: 'armor', tier: 2, reqLv: 5,  def: 15, hp: 110, price: 240,  icon: 'harness.png', name: { pt: 'Exo-Malha Orbital T2', en: 'Orbital Exo-Mesh T2' } },
+  { id: 'a_t3', slot: 'armor', tier: 3, reqLv: 10, def: 28, hp: 230, price: 640,  icon: 'harness.png', name: { pt: 'Blindagem da Fenda T3', en: 'Rift Carapace T3' } },
+  { id: 'a_t4', slot: 'armor', tier: 4, reqLv: 15, def: 48, hp: 410, price: 1450, icon: 'harness.png', name: { pt: 'Armadura Ascendida T4', en: 'Ascended Exo-Plate T4' } },
+  // Relic Cores (Arnes Module slot)
+  { id: 'c_t1', slot: 'core', tier: 1, reqLv: 1,  atk: 4,  mp: 25, price: 90,   icon: 'ichor.png', name: { pt: 'Celula de Icor T1', en: 'Ichor Cell T1' } },
+  { id: 'c_t2', slot: 'core', tier: 2, reqLv: 6,  atk: 12, mp: 55, crit: 0.05, price: 320, icon: 'ichor.png', name: { pt: 'Nucleo de Sobrecarga T2', en: 'Overdrive Core T2' } },
+  { id: 'c_t3', slot: 'core', tier: 3, reqLv: 12, atk: 24, mp: 95, crit: 0.09, price: 820, icon: 'seal.png',  name: { pt: 'Prisma Singular T3', en: 'Singularity Prism T3' } },
 ];
 
-// Town NPCs rendered via the EXACT SAME LPC Paper-Doll engine for 100% visual unity!
-export const NPCS = [
-  { id: 'guide',   role: 'console', x: 16.5, y: 29.5, col: '#7ce0cf', name: { pt: 'Sondador Tome', en: 'Scout Tome' },      look: { body: 'male',   skin: 2, hairStyle: 'bedhead',   hairColor: 1, suitColor: 2 }, armorTier: 1, cape: true },
-  { id: 'healer',  role: 'heal',    x: 13.5, y: 31.5, col: '#72e3a6', name: { pt: 'Irma Madalena', en: 'Sister Madalena' }, look: { body: 'female', skin: 0, hairStyle: 'bangslong', hairColor: 4, suitColor: 4 }, armorTier: 0, cape: true },
-  { id: 'smith',   role: 'shop',    x: 19.5, y: 31.5, col: '#f0c66c', name: { pt: 'Mestre Bras',   en: 'Master Bras' },     look: { body: 'male',   skin: 2, hairStyle: 'buzzcut',   hairColor: 0, suitColor: 5 }, armorTier: 2, cape: false },
-  { id: 'captain', role: 'bounty',  x: 16.5, y: 34.5, col: '#e8a27c', name: { pt: 'Capitao Vasco', en: 'Captain Vasco' },   look: { body: 'male',   skin: 1, hairStyle: 'bedhead',   hairColor: 4, suitColor: 0 }, armorTier: 4, cape: true }
+export const QUESTS = [
+  { id: 'q1', reqLv: 1,  target: 'scout_drone',  need: 4, gold: 120, xp: 140, ichor: 12, name: { pt: 'Limpar Drones Batedores', en: 'Clear Scout Drones' } },
+  { id: 'q2', reqLv: 3,  target: 'circuit_bot',  need: 5, gold: 240, xp: 280, ichor: 22, name: { pt: 'Derrubar Sentinelas', en: 'Destroy Circuit Sentinels' } },
+  { id: 'q3', reqLv: 5,  target: 'alpha_drone',  need: 1, gold: 450, xp: 520, ichor: 40, name: { pt: 'Boss: Matriz Alfa [5]', en: 'Boss: Alpha Matrix [5]' } },
+  { id: 'q4', reqLv: 7,  target: 'rift_walker',  need: 5, gold: 560, xp: 680, ichor: 45, name: { pt: 'Cacar Caminhantes da Fenda', en: 'Hunt Rift Walkers' } },
+  { id: 'q5', reqLv: 10, target: 'mech_colossus',need: 1, gold: 1100,xp: 1400,ichor: 85, name: { pt: 'Boss: Mecha Colosso [12]', en: 'Boss: Mech Colossus [12]' } },
+  { id: 'q6', reqLv: 14, target: 'core_titan',   need: 1, gold: 2500,xp: 3500,ichor: 180,name: { pt: 'World Boss: Nucleo Colosso [20]', en: 'World Boss: Core Colossus [20]' } },
 ];
