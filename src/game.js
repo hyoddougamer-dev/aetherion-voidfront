@@ -5,7 +5,7 @@ import {
   WEAPONS, ACTIVE_MODULES, PASSIVE_MODULES, GEAR_DB, gearStats, MOB_TYPES, TUTORIAL_STEPS, BOUNTIES_DB, NPCS
 } from './data.js';
 import { drawModularCharacter, drawHeroPortrait, drawEnemy, drawNpc } from './character.js';
-import { TILE, buildWorldMap, isWalkable, isSafeZone, getZone, renderTilesAndCollectProps, drawWorldProp, renderMinimap } from './world.js';
+import { TILE, buildWorldMap, isWalkable, isSafeZone, getZone, renderTilesAndCollectProps, drawWorldProp, renderMinimap, invalidateTerrainChunks } from './world.js';
 import { preloadSprites, SPRITES, ICON_URLS } from './sprites.js';
 import { getLang, setLang, loc, t } from './i18n.js';
 
@@ -215,6 +215,7 @@ function spawnMob(typeKey, x, y, forceNormal = false) {
     homeX: x, homeY: y, x, y,
     hp: maxHp, maxHp,
     facingLeft: Math.random() < 0.5,
+    animFrame: Math.random() * 4,
     atkTimer: Math.random() * 1.2, bossAoeTimer: 5.0, telegraph: null,
     wanderTimer: Math.random() * 3, wanderDir: { x: 0, y: 0 },
     dead: false, respawnTimer: 0, hitFlash: 0, chillTimer: 0,
@@ -1100,35 +1101,64 @@ function updateHud() {
   document.getElementById('autoAtkState').textContent = state.autoAtk ? t('autoOn') : t('autoOff');
 }
 
+const hudPrev = {};
 function updateHudDynamic() {
   const maxHp = getMaxHp(), maxMp = getMaxMp();
-  document.getElementById('hudHpFill').style.width = `${(state.hp / maxHp) * 100}%`;
-  document.getElementById('hudHpTxt').textContent = `${Math.ceil(state.hp)} / ${maxHp}`;
-  document.getElementById('hudMpFill').style.width = `${(state.mp / maxMp) * 100}%`;
-  document.getElementById('hudMpTxt').textContent = `${Math.ceil(state.mp)} / ${maxMp}`;
+  const hpTxt = `${Math.ceil(state.hp)} / ${maxHp}`;
+  if (hudPrev.hpTxt !== hpTxt) {
+    hudPrev.hpTxt = hpTxt;
+    document.getElementById('hudHpFill').style.width = `${(state.hp / maxHp) * 100}%`;
+    document.getElementById('hudHpTxt').textContent = hpTxt;
+  }
+  const mpTxt = `${Math.ceil(state.mp)} / ${maxMp}`;
+  if (hudPrev.mpTxt !== mpTxt) {
+    hudPrev.mpTxt = mpTxt;
+    document.getElementById('hudMpFill').style.width = `${(state.mp / maxMp) * 100}%`;
+    document.getElementById('hudMpTxt').textContent = mpTxt;
+  }
   const xpReq = XP_TABLE[state.lv] || 1;
-  document.getElementById('hudXpFill').style.width = `${state.lv >= MAX_LEVEL ? 100 : Math.min(100, (state.xp / xpReq) * 100)}%`;
-
-  document.getElementById('hudZoneName').textContent = getZone(state.x, state.y).name;
-
-  const prog = state.autoAtk && targetMob ? (1 - Math.max(0, state.atkTimer / Math.max(0.1, state.atkMaxCd))) : 0;
-  document.getElementById('atkRingProg').style.strokeDashoffset = (226.2 * (1 - prog)).toFixed(1);
-
-  for (let i = 0; i < 3; i++) {
-    const cdEl = document.getElementById(`sk${i + 1}Cd`);
-    if (state.skillTimers[i] > 0) { cdEl.classList.remove('hidden'); cdEl.textContent = state.skillTimers[i].toFixed(1); }
-    else cdEl.classList.add('hidden');
+  const xpW = `${state.lv >= MAX_LEVEL ? 100 : Math.min(100, Math.round((state.xp / xpReq) * 1000) / 10)}%`;
+  if (hudPrev.xpW !== xpW) {
+    hudPrev.xpW = xpW;
+    document.getElementById('hudXpFill').style.width = xpW;
   }
 
-  const tf = document.getElementById('targetFrame');
-  if (targetMob && !targetMob.dead) {
-    tf.classList.remove('hidden');
-    document.getElementById('targetName').textContent = targetMob.def.isDummy
-      ? t('dummyLabel')
-      : `${targetMob.isElite ? t('elitePrefix') : ''}${loc(targetMob.def.name)} [${targetMob.def.lv}]`;
-    document.getElementById('targetHpFill').style.width = `${(targetMob.hp / targetMob.maxHp) * 100}%`;
-    document.getElementById('targetHpTxt').textContent = targetMob.def.isDummy ? t('training') : `${targetMob.hp}/${targetMob.maxHp}`;
-  } else tf.classList.add('hidden');
+  const zName = getZone(state.x, state.y).name;
+  if (hudPrev.zName !== zName) {
+    hudPrev.zName = zName;
+    document.getElementById('hudZoneName').textContent = zName;
+  }
+
+  const prog = state.autoAtk && targetMob ? (1 - Math.max(0, state.atkTimer / Math.max(0.1, state.atkMaxCd))) : 0;
+  const dash = (226.2 * (1 - prog)).toFixed(0);
+  if (hudPrev.dash !== dash) {
+    hudPrev.dash = dash;
+    document.getElementById('atkRingProg').style.strokeDashoffset = dash;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const val = state.skillTimers[i] > 0 ? state.skillTimers[i].toFixed(1) : '';
+    if (hudPrev['cd' + i] !== val) {
+      hudPrev['cd' + i] = val;
+      const cdEl = document.getElementById(`sk${i + 1}Cd`);
+      if (val) { cdEl.classList.remove('hidden'); cdEl.textContent = val; }
+      else cdEl.classList.add('hidden');
+    }
+  }
+
+  const tKey = (targetMob && !targetMob.dead) ? `${targetMob.id}:${targetMob.hp}` : '';
+  if (hudPrev.tKey !== tKey) {
+    hudPrev.tKey = tKey;
+    const tf = document.getElementById('targetFrame');
+    if (tKey) {
+      tf.classList.remove('hidden');
+      document.getElementById('targetName').textContent = targetMob.def.isDummy
+        ? t('dummyLabel')
+        : `${targetMob.isElite ? t('elitePrefix') : ''}${loc(targetMob.def.name)} [${targetMob.def.lv}]`;
+      document.getElementById('targetHpFill').style.width = `${(targetMob.hp / targetMob.maxHp) * 100}%`;
+      document.getElementById('targetHpTxt').textContent = targetMob.def.isDummy ? t('training') : `${targetMob.hp}/${targetMob.maxHp}`;
+    } else tf.classList.add('hidden');
+  }
 }
 
 // =========================================================================
@@ -1434,11 +1464,13 @@ function updateWorld(dt) {
     if (!heroSafe && dHero <= m.def.aggro && dHome < 10) {
       m.facingLeft = state.x < m.x;
       const stopD = m.def.ranged ? 3.5 : 1.15;
+      let moved = false;
       if (dHero > stopD) {
         const nx = m.x + ((state.x - m.x) / dHero) * m.def.spd * spdMult * dt;
         const ny = m.y + ((state.y - m.y) / dHero) * m.def.spd * spdMult * dt;
-        if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; m.movePhase += dt * 8.5; }
+        if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; moved = true; }
       }
+      m.animFrame = (m.animFrame + dt * (moved ? 8.0 : 4.2)) % 4;
       if (dHero <= (m.def.ranged ? 5.0 : 1.45) && m.atkTimer <= 0) {
         m.atkTimer = m.def.isBoss ? 1.25 : 1.5;
         m.lungeX = ((state.x - m.x) / (dHero || 1)) * 7; m.lungeY = ((state.y - m.y) / (dHero || 1)) * 7;
@@ -1455,7 +1487,9 @@ function updateWorld(dt) {
       }
       if (Math.abs(m.wanderDir.x) > 0.1) m.facingLeft = m.wanderDir.x < 0;
       const nx = m.x + m.wanderDir.x * m.def.spd * 0.4 * dt, ny = m.y + m.wanderDir.y * m.def.spd * 0.4 * dt;
-      if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; if (m.wanderDir.x || m.wanderDir.y) m.movePhase += dt * 4.5; }
+      const moved = (m.wanderDir.x || m.wanderDir.y) && isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny));
+      if (moved) { m.x = nx; m.y = ny; }
+      m.animFrame = (m.animFrame + dt * (moved ? 5.2 : 2.6)) % 4;
     }
   }
 
@@ -1479,11 +1513,15 @@ function updateWorld(dt) {
   updateHudDynamic();
 }
 
+let lastMmRender = 0;
+
 function renderWorld(now) {
   const rect = worldCanvas.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.floor(rect.width)), h = Math.max(1, Math.floor(rect.height));
-  if (worldCanvas.width !== w * dpr || worldCanvas.height !== h * dpr) { worldCanvas.width = w * dpr; worldCanvas.height = h * dpr; }
+  // Mobile GPU fill-rate cap: crisp 1.15x on phones instead of expensive 2x-3x DPR!
+  const dpr = Math.min(window.devicePixelRatio || 1, w <= 960 ? 1.15 : 1.5);
+  const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+  if (worldCanvas.width !== cw || worldCanvas.height !== ch) { worldCanvas.width = cw; worldCanvas.height = ch; }
   wCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   wCtx.fillStyle = '#0e0f12'; wCtx.fillRect(0, 0, w, h);
@@ -1495,10 +1533,8 @@ function renderWorld(now) {
   wCtx.scale(zoom, zoom);
   wCtx.translate(-camX, -camY);
 
-  const pulse = 0.5 + 0.5 * Math.sin(now * 0.004);
   const props = renderTilesAndCollectProps(wCtx, camX, camY, w, h, zoom, now);
 
-  // Subtle Bronze Quest Guide Chevron on Ground
   const tutPos = getTutorialGuideTarget();
   if (tutPos) {
     const ang = Math.atan2(tutPos.y - state.y, tutPos.x - state.x);
@@ -1511,26 +1547,35 @@ function renderWorld(now) {
     wCtx.restore();
   }
 
-  // Ground Loots (render actual pixel-art icons!)
+  const vw = w / (2 * zoom) + 96;
+  const vh = h / (2 * zoom) + 96;
+
   for (const l of loots) {
-    const lx = l.x * TILE, ly = l.y * TILE + Math.sin(now * 0.007 + l.id) * 2.2;
+    const lx = l.x * TILE, ly = l.y * TILE;
+    if (Math.abs(lx - camX) > vw || Math.abs(ly - camY) > vh) continue;
+    const by = ly + Math.sin(now * 0.007 + l.id) * 2.2;
     const iconKey = l.kind === 'pot' ? (l.pot === 'hp' ? 'hp_flask' : 'mp_flask') : 'bag';
     const img = SPRITES.icons[iconKey];
     wCtx.fillStyle = l.kind === 'gear' ? 'rgba(242, 201, 114, 0.25)' : 'rgba(76, 212, 192, 0.22)';
-    wCtx.beginPath(); wCtx.arc(lx, ly, 12, 0, Math.PI * 2); wCtx.fill();
-    if (img && img.complete && img.naturalWidth) wCtx.drawImage(img, lx - 10, ly - 10, 20, 20);
+    wCtx.beginPath(); wCtx.arc(lx, by, 12, 0, Math.PI * 2); wCtx.fill();
+    if (img && img.complete && img.naturalWidth) wCtx.drawImage(img, lx - 10, by - 10, 20, 20);
   }
 
-  // Depth-sorted entities (Y-sort props, NPCs, turrets, mobs, hero)
+  // Viewport-culled depth-sorted entities
   const items = props.map(p => ({ y: p.ty + 0.78, kind: 'prop', obj: p }));
-  for (const n of NPCS) items.push({ y: n.y, kind: 'npc', obj: n });
+  for (const n of NPCS) {
+    if (Math.abs(n.x * TILE - camX) <= vw && Math.abs(n.y * TILE - camY) <= vh) items.push({ y: n.y, kind: 'npc', obj: n });
+  }
   for (const tr of turrets) items.push({ y: tr.y, kind: 'turret', obj: tr });
-  for (const m of mobs) if (!m.dead) items.push({ y: m.y, kind: 'mob', obj: m });
+  for (const m of mobs) {
+    if (!m.dead && Math.abs(m.x * TILE - camX) <= vw && Math.abs(m.y * TILE - camY) <= vh) items.push({ y: m.y, kind: 'mob', obj: m });
+  }
   items.push({ y: state.y, kind: 'hero' });
   items.sort((a, b) => a.y - b.y);
 
-  for (const it of items) {
-    if (it.kind === 'prop') drawWorldProp(wCtx, it.obj, pulse);
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.kind === 'prop') drawWorldProp(wCtx, it.obj, now);
     else if (it.kind === 'npc') drawNpc(wCtx, it.obj, now);
     else if (it.kind === 'turret') {
       const tx = it.obj.x * TILE, ty = it.obj.y * TILE;
@@ -1545,8 +1590,8 @@ function renderWorld(now) {
         synergy: getSynergies(), shieldOn: state.shieldTimer > 0, hurtFlash: state.hurtFlash > 0
       });
       wCtx.font = '700 10px "Inter", system-ui, sans-serif'; wCtx.textAlign = 'center';
-      wCtx.fillStyle = 'rgba(0,0,0,0.88)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 41);
-      wCtx.fillStyle = '#f5e8ce'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 42);
+      wCtx.fillStyle = 'rgba(0,0,0,0.88)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 43);
+      wCtx.fillStyle = '#f5e8ce'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 44);
     }
   }
 
@@ -1570,7 +1615,11 @@ function renderWorld(now) {
   wCtx.globalAlpha = 1;
   wCtx.restore();
 
-  renderMinimap(mmCtx, mmCanvas, state, mobs);
+  // Throttle minimap redraws to ~5.5 Hz instead of 60 Hz!
+  if (now - lastMmRender >= 180) {
+    lastMmRender = now;
+    renderMinimap(mmCtx, mmCanvas, state, mobs);
+  }
 }
 
 // =========================================================================
@@ -1745,6 +1794,8 @@ document.getElementById('btnEnterWorld').addEventListener('click', () => {
 preloadSprites(() => {
   renderPortrait();
   if (currentScreen === 'world') updateHud();
+}, () => {
+  invalidateTerrainChunks();
 });
 buildWorldMap();
 populateWorld();

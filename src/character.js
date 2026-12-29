@@ -1,5 +1,5 @@
-// Valkor Online — Pixel-Art Hero (Modular Male/Female), Enemy & NPC Renderer
-import { SPRITES, getTintedHeroSprite } from './sprites.js';
+// Valkor Online — True Multi-Frame Animated Sprite Renderer (ZERO ctx.filter — 60 FPS Mobile!)
+import { SPRITES, getTintedHeroSheet } from './sprites.js';
 import { WEAPONS } from './data.js';
 import { loc, t } from './i18n.js';
 
@@ -16,21 +16,29 @@ export function drawModularCharacter(g, cfg, x, y, opts = {}) {
   const shieldOn = !!opts.shieldOn;
   const hurtFlash = !!opts.hurtFlash;
 
-  const facingBack = dir === 'up';
-  const flipX = dir === 'left';
-  const sprite = getTintedHeroSprite(cfg.body, facingBack, cfg);
-
-  const bob = moving ? -Math.abs(Math.sin(walkPhase)) * 3.4 : Math.sin(time * 0.0036) * 0.9;
-  const tilt = moving ? Math.sin(walkPhase) * 0.055 : 0;
-  const isAttacking = animState === 'attack';
+  const sheet = getTintedHeroSheet(cfg.body, cfg);
+  const isMeleeAttack = animState === 'attack' && weaponMode === 'melee';
   const isCasting = animState === 'cast';
-  const lunge = isAttacking ? Math.sin(animProg * Math.PI) * 5.5 : 0;
+  const isRangedAtk = animState === 'attack' && weaponMode === 'ranged';
+
+  // Pick exact row & frame column from our 4x3 (320x240, 80x80 cells) animated sprite sheet!
+  let row = dir === 'up' ? 1 : 0;
+  let col = 0;
+  if (isMeleeAttack) {
+    row = 2; // Real 4-frame glowing sword slash animation!
+    col = Math.min(3, Math.floor(animProg * 4));
+  } else if (moving) {
+    col = Math.floor(walkPhase) % 4; // True 4-frame walk stride cycle!
+  }
+
+  const flipX = dir === 'left';
+  const idleBreath = moving || isMeleeAttack ? 0 : Math.sin(time * 0.0038) * 0.8;
 
   g.save();
-  g.translate(x, y);
-  g.scale(scale, scale);
+  g.translate(Math.round(x), Math.round(y));
+  if (scale !== 1) g.scale(scale, scale);
 
-  // Soft Ground Shadow
+  // Ground Shadow
   g.fillStyle = 'rgba(0, 0, 0, 0.48)';
   g.beginPath();
   g.ellipse(0, 14, 15, 6, 0, 0, Math.PI * 2);
@@ -48,61 +56,63 @@ export function drawModularCharacter(g, cfg, x, y, opts = {}) {
 
   // Boiler Aegis Shield Dome
   if (shieldOn) {
-    g.strokeStyle = 'rgba(240, 178, 72, 0.8)';
+    g.strokeStyle = 'rgba(240, 178, 72, 0.82)';
     g.fillStyle = 'rgba(240, 178, 72, 0.1)';
     g.lineWidth = 1.8;
     g.beginPath();
-    g.arc(0, -6, 25, 0, Math.PI * 2);
+    g.arc(0, -6, 26, 0, Math.PI * 2);
     g.fill();
     g.stroke();
   }
 
   g.save();
   if (flipX) g.scale(-1, 1);
-  g.translate(lunge, bob);
-  g.rotate(tilt);
 
-  if (hurtFlash) g.filter = 'brightness(2.2) sepia(0.5)';
-
-  // Draw crisp 16-bit Pixel-Art Hero Sprite
-  const drawSz = 56;
-  if (sprite) {
-    g.drawImage(sprite, -drawSz / 2, -drawSz + 17, drawSz, drawSz);
+  const drawSz = isMeleeAttack ? 68 : 60;
+  if (sheet) {
+    g.drawImage(sheet, col * 80, row * 80, 80, 80, Math.round(-drawSz / 2), Math.round(-drawSz + 17 + idleBreath), drawSz, drawSz);
   } else {
-    g.fillStyle = '#4a5568';
+    g.fillStyle = '#525e6e';
     g.fillRect(-10, -24, 20, 36);
   }
 
-  // Draw actual pixel-art Equipped Weapon in Hand with Attack/Cast motion!
-  if (weaponMode) {
+  // Draw equipped weapon icon ONLY when not already holding the baked animated sword in Row 2!
+  if (weaponMode && !isMeleeAttack) {
     const wDef = WEAPONS[weaponMode] || WEAPONS.melee;
     const wImg = SPRITES.icons[wDef.icon];
     if (wImg && wImg.complete && wImg.naturalWidth) {
       g.save();
-      g.translate(facingBack ? -12 : 14, -5);
+      const handX = row === 1 ? -13 : 13;
+      const handY = -6 + idleBreath;
+      g.translate(handX, handY);
       if (weaponMode === 'melee') {
-        const rot = isAttacking
-          ? (animProg < 0.25 ? -1.15 * (animProg / 0.25) : -1.15 + 2.75 * ((animProg - 0.25) / 0.75))
-          : -0.25 + Math.sin(time * 0.004) * 0.07;
-        g.rotate(rot);
-        g.drawImage(wImg, -6, -24, 28, 28);
+        g.rotate(-0.28 + Math.sin(time * 0.004) * 0.06);
+        g.drawImage(wImg, -6, -22, 26, 26);
       } else if (weaponMode === 'ranged') {
-        const recoil = isAttacking ? -Math.sin(animProg * Math.PI) * 5 : 0;
+        const recoil = isRangedAtk ? -Math.sin(animProg * Math.PI) * 5 : 0;
         g.translate(recoil, 0);
-        g.rotate(0.18);
-        g.drawImage(wImg, -8, -14, 26, 26);
+        g.rotate(0.15);
+        g.drawImage(wImg, -8, -14, 25, 25);
       } else {
-        const lift = isCasting ? -Math.sin(animProg * Math.PI) * 8 : Math.sin(time * 0.004) * 1.5;
+        const lift = isCasting ? -Math.sin(animProg * Math.PI) * 8 : Math.sin(time * 0.004) * 1.4;
         g.translate(0, lift);
         g.rotate(-0.18);
-        g.drawImage(wImg, -6, -24, 28, 28);
+        g.drawImage(wImg, -6, -22, 26, 26);
       }
       g.restore();
     }
   }
 
-  g.filter = 'none';
   g.restore();
+
+  // Fast hurt indicator ring (ZERO ctx.filter!)
+  if (hurtFlash) {
+    g.strokeStyle = 'rgba(255, 86, 86, 0.85)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(0, -10, 22, 0, Math.PI * 2);
+    g.stroke();
+  }
 
   // Active Synergy Orbiting Ember/Ichor Mote
   if (synergy && (synergy.magitek || synergy.overclock || synergy.resonance)) {
@@ -121,25 +131,23 @@ export function drawHeroPortrait(ctx, cfg) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
   ctx.clearRect(0, 0, w, h);
   const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 4, w * 0.5, h * 0.5, w * 0.72);
-  grad.addColorStop(0, '#2a241e');
+  grad.addColorStop(0, '#2c251f');
   grad.addColorStop(1, '#100e0d');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  const sprite = getTintedHeroSprite(cfg.body, false, cfg);
-  if (sprite) {
-    // Tight head-and-shoulders portrait crop from top half of 96x96 hero sprite
-    const sw = sprite.width, sh = sprite.height;
-    ctx.drawImage(sprite, sw * 0.14, sh * 0.02, sw * 0.72, sh * 0.58, 0, 0, w, h);
+  const sheet = getTintedHeroSheet(cfg.body, cfg);
+  if (sheet) {
+    // Tight head-and-shoulders crop from Frame (0,0) (80x80 cell) of our animated sheet
+    ctx.drawImage(sheet, 14, 4, 52, 46, 0, 0, w, h);
   }
 }
 
 export function drawEnemy(g, m, isTarget, now) {
   const px = Math.round(m.x * 40 + m.kbX + m.lungeX);
   const py = Math.round(m.y * 40 + m.kbY + m.lungeY);
-  const drawSz = Math.round((m.def.drawSz || 48) * (m.isElite ? 1.16 : 1));
+  const drawSz = Math.round((m.def.drawSz || 50) * (m.isElite ? 1.15 : 1));
   const half = drawSz * 0.5;
-  const hop = m.def.isDummy ? 0 : Math.round(Math.abs(Math.sin(m.movePhase)) * -3.5);
 
   // Boss Telegraph Circle
   if (m.telegraph) {
@@ -153,12 +161,12 @@ export function drawEnemy(g, m, isTarget, now) {
 
   // Golden Elite Ground Ring
   if (m.isElite) {
-    g.strokeStyle = `rgba(240, 198, 72, ${0.55 + 0.35 * Math.sin(now * 0.008)})`;
+    g.strokeStyle = 'rgba(240, 198, 72, 0.78)';
     g.lineWidth = 2;
     g.beginPath(); g.ellipse(px, py + 12, half * 0.65, half * 0.28, 0, 0, Math.PI * 2); g.stroke();
   }
 
-  // Sleek Red Target Lock Ground Ring & Corner Brackets
+  // Red Target Lock Ground Ring
   if (isTarget) {
     const r = half * 0.68;
     g.strokeStyle = '#e8434f';
@@ -166,32 +174,45 @@ export function drawEnemy(g, m, isTarget, now) {
     g.beginPath(); g.ellipse(px, py + 12, r, r * 0.42, 0, 0, Math.PI * 2); g.stroke();
   }
 
+  // Chilled Frost Ring (replaces expensive ctx.filter hue-rotate!)
+  if (m.chillTimer > 0) {
+    g.strokeStyle = 'rgba(110, 224, 245, 0.85)';
+    g.lineWidth = 2;
+    g.beginPath(); g.ellipse(px, py + 12, half * 0.52, half * 0.22, 0, 0, Math.PI * 2); g.stroke();
+  }
+
   // Ground Shadow
-  g.fillStyle = 'rgba(0, 0, 0, 0.48)';
+  g.fillStyle = 'rgba(0, 0, 0, 0.46)';
   g.beginPath();
-  g.ellipse(px, py + 13, half * 0.56, half * 0.24, 0, 0, Math.PI * 2);
+  g.ellipse(px, py + 13, half * 0.54, half * 0.23, 0, 0, Math.PI * 2);
   g.fill();
 
-  // Sprite Render with directional facing & effects
+  // Draw real 4-frame animated creature cell (256x64 strip -> 64x64 cell, ZERO ctx.filter!)
+  const frame = m.def.isDummy ? (m.hitFlash > 0 ? (Math.floor(now * 0.03) % 4) : 0) : (Math.floor(m.animFrame) & 3);
+  const strip = SPRITES.anim['mob_' + m.def.sprite];
+
   g.save();
-  g.translate(px, py + 14 + hop);
+  g.translate(px, py + 14);
   if (m.facingLeft) g.scale(-1, 1);
-
-  if (m.hitFlash > 0) g.filter = 'brightness(2.3)';
-  else if (m.chillTimer > 0) g.filter = 'hue-rotate(140deg) brightness(1.18)';
-  else if (m.def.tintFilter) g.filter = m.def.tintFilter;
-
-  const img = SPRITES.mobs[m.def.sprite];
-  if (img && img.complete && img.naturalWidth) {
-    g.drawImage(img, -half, -drawSz + 4, drawSz, drawSz);
+  if (strip && strip.complete && strip.naturalWidth) {
+    g.drawImage(strip, frame * 64, 0, 64, 64, Math.round(-half), Math.round(-drawSz + 4), drawSz, drawSz);
   } else {
     g.fillStyle = '#55606e';
     g.fillRect(-12, -24, 24, 24);
   }
-  g.filter = 'none';
   g.restore();
 
-  // Clean RPG Nameplate + Forged HP Bar
+  // Crisp fast hit impact burst (ZERO ctx.filter!)
+  if (m.hitFlash > 0) {
+    g.strokeStyle = 'rgba(255, 240, 195, 0.85)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(px - 10, py - half * 0.8); g.lineTo(px + 10, py - half * 0.2);
+    g.moveTo(px + 10, py - half * 0.8); g.lineTo(px - 10, py - half * 0.2);
+    g.stroke();
+  }
+
+  // Nameplate + HP Bar
   const topY = py - drawSz + 10;
   const label = m.def.isDummy ? t('dummyLabel') : `${m.isElite ? t('elitePrefix') : ''}${loc(m.def.name)} [${m.def.lv}]`;
   const lblCol = m.def.isBoss || m.isElite ? '#f5cf78' : '#f0d8c8';
