@@ -73,7 +73,7 @@ export const CLASSES = {
     short: { pt: 'CACADOR', en: 'HUNTER' },
     role: { pt: 'Sniper Cibernetico · Ranged / Critico', en: 'Cyber Sniper · Ranged / Crit' },
     accent: '#22eeff',
-    defaultOutfit: { male: 'punk', female: 'scifi' },
+    defaultOutfit: { male: 'swat', female: 'scifi' },
     weapon: 'rifle',
     offhand: null,
     range: 7.6,

@@ -29,10 +29,10 @@ export class ValkorEngine3D {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !this.isMobile,
+      antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.2 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -166,7 +166,11 @@ export class ValkorEngine3D {
       'cyberpunk_pack_Enemy_2Legs_Gun.glb',
       'cyberpunk_pack_Enemy_Large_Gun.glb',
       'modular_men_Spacesuit.glb',
+      'modular_men_Swat.glb',
+      'modular_men_Punk.glb',
       'modular_women_SciFi.glb',
+      'modular_women_Witch.glb',
+      'modular_women_Soldier.glb',
     ];
     let done = 0;
     await Promise.all(core.map(async (f) => {
@@ -300,10 +304,10 @@ export class ValkorEngine3D {
     const chest = this.cache.get('modular_sci_fi_Props_Chest.glb').scene;
     const door = this.cache.get('modular_sci_fi_Door_Double.glb').scene;
 
-    // 1. Base Alien Planet Surface (deep twilight slate-violet)
+    // 1. Base Alien Planet Surface (deep dark twilight obsidian — Layer 1)
     const planet = new THREE.Mesh(
       new THREE.PlaneGeometry(160, 160),
-      new THREE.MeshToonMaterial({ color: 0x161428, gradientMap: TOON_GRAD })
+      new THREE.MeshToonMaterial({ color: 0x0e0f1e, gradientMap: TOON_GRAD })
     );
     planet.rotation.x = -Math.PI / 2;
     planet.position.y = -0.06;
@@ -312,7 +316,7 @@ export class ValkorEngine3D {
 
     const placeTile = (x, z, alt = false) => {
       const t = (alt ? floor2 : floor1).clone();
-      this.applyCelStyle(t, { outline: false, tintHex: '#2c3d58', tintAmt: 0.45, darken: 0.42 });
+      this.applyCelStyle(t, { outline: false, tintHex: '#1c283e', tintAmt: 0.65, darken: 0.24 });
       t.position.set(x, -0.08, z);
       this.worldGroup.add(t);
     };
@@ -399,34 +403,86 @@ export class ValkorEngine3D {
     const rCore = this.makeRuneRing(6.8, 0xff4458, 0.85); rCore.position.set(0, 0.08, -32); this.worldGroup.add(rCore);
   }
 
-  _findBone(root, candidates) {
-    let found = null;
-    root.traverse(o => {
-      if (o.isBone && !found) {
-        for (const k of candidates) {
-          if (o.name.includes(k)) { found = o; break; }
-        }
+  _findBone(root, cleanNames) {
+    const bones = [];
+    root.traverse(o => { if (o.isBone) bones.push(o); });
+    for (const k of cleanNames) {
+      for (const b of bones) {
+        const cn = b.name.replace(/[._\s]/g, '').toLowerCase();
+        if (cn === k || cn.endsWith(k)) return b;
       }
-    });
-    return found;
+    }
+    return null;
   }
 
-  _mountHeroWeapon(parentGroup, glbName, targetMeters, pos, rot, glowHex, glowInt = 1.25) {
+  _attachHandWeapon(charRoot, boneKeys, glbName, targetMeters, offset, rot, energyHex, accentType = null) {
     const glb = this.cache.get(glbName);
-    if (!glb) return null;
-    const holder = new THREE.Group();
+    const bone = this._findBone(charRoot, boneKeys);
+    if (!glb || !bone) return null;
+
+    // Normalize raw weapon size in meters
     const w = glb.scene.clone();
     const box = new THREE.Box3().setFromObject(w);
     const sz = new THREE.Vector3();
     box.getSize(sz);
     const maxDim = Math.max(sz.x, sz.y, sz.z) || 1;
-    w.scale.setScalar(targetMeters / maxDim);
-    this.applyCelStyle(w, { outline: true, outlineScale: 1.07, emissiveHex: glowHex, emissiveInt: glowInt });
-    holder.add(w);
-    holder.position.set(pos[0], pos[1], pos[2]);
-    holder.rotation.set(rot[0], rot[1], rot[2]);
-    parentGroup.add(holder);
-    return holder;
+    const normScale = targetMeters / maxDim;
+
+    // Crisp dark cel-shaded metallic look with subtle plasma tint
+    this.applyCelStyle(w, {
+      outline: true,
+      outlineScale: 1.055,
+      tintHex: '#2c3a50',
+      tintAmt: 0.36,
+      emissiveHex: energyHex,
+      emissiveInt: 0.16,
+    });
+
+    const socket = new THREE.Group();
+    w.scale.setScalar(normScale);
+    socket.add(w);
+
+    // Sleek glowing sci-fi energy core accent cleanly aligned to each weapon!
+    const glowMat = new THREE.MeshBasicMaterial({ color: energyHex });
+    if (accentType === 'blade') {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.036, targetMeters * 0.62, 0.042), glowMat);
+      strip.position.set(0, targetMeters * 0.44, 0);
+      socket.add(strip);
+    } else if (accentType === 'rifle') {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(targetMeters * 0.52, 0.032, 0.042), glowMat);
+      rail.position.set(targetMeters * 0.10, targetMeters * 0.17, 0);
+      socket.add(rail);
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), glowMat);
+      muzzle.position.set(targetMeters * 0.50, targetMeters * 0.15, 0);
+      socket.add(muzzle);
+    } else if (accentType === 'staff') {
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({ color: energyHex })
+      );
+      gem.scale.set(0.8, 1.45, 0.8);
+      gem.position.set(0, targetMeters * 0.72, 0);
+      socket.add(gem);
+    } else if (accentType === 'scythe') {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.09, 8), glowMat);
+      collar.position.set(0, targetMeters * 0.38, 0);
+      socket.add(collar);
+    } else if (accentType === 'shield') {
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.19, 6), new THREE.MeshBasicMaterial({ color: energyHex, side: THREE.DoubleSide }));
+      rim.position.set(0, 0, 0.085);
+      socket.add(rim);
+    }
+
+    // Compensate for CharacterArmature world scale (100x in Quaternius FBX->GLB)
+    charRoot.updateMatrixWorld(true);
+    const bws = new THREE.Vector3();
+    bone.getWorldScale(bws);
+    const inv = 1 / (bws.x || 1);
+    socket.scale.setScalar(inv);
+    socket.position.set(offset[0] * inv, offset[1] * inv, offset[2] * inv);
+    socket.rotation.set(rot[0], rot[1], rot[2]);
+    bone.add(socket);
+    return socket;
   }
 
   async createHeroRig(profile) {
@@ -444,7 +500,7 @@ export class ValkorEngine3D {
 
     const wrap = new THREE.Group();
     const model = SkeletonUtils.clone(glb.scene);
-    this.applyCelStyle(model, { outline: true, outlineScale: 1.032, tintHex: profile.armorTint });
+    this.applyCelStyle(model, { outline: true, outlineScale: 1.03, tintHex: profile.armorTint });
     wrap.add(model);
 
     // Hero glowing ground ring
@@ -453,52 +509,52 @@ export class ValkorEngine3D {
     ring.position.y = 0.06;
     wrap.add(ring);
 
-    // Full-size normalized 3D Class Weapons mounted cleanly in right/left hand positions!
-    let weaponRig = null;
+    // Attach normalized 3D Class Weapons directly into HandR & HandL palm bones!
     if (cls.weapon === 'claymore') {
-      weaponRig = this._mountHeroWeapon(wrap, 'medieval_weapons_pack_Claymore.glb', 1.52, [-0.46, 0.98, 0.42], [0.95, 0.15, -0.35], energyHex, 1.35);
+      this._attachHandWeapon(model, ['handr', 'wristr', 'lowerarmr'], 'medieval_weapons_pack_Claymore.glb', 1.24, [0, 0.06, 0.02], [Math.PI * 0.52, -0.18, 0.06], energyHex, 'blade');
     } else if (cls.weapon === 'rifle') {
-      weaponRig = this._mountHeroWeapon(wrap, 'modular_sci_fi_guns_pack_AR_3.glb', 1.05, [-0.34, 1.15, 0.56], [0, 0, 0], energyHex, 1.05);
+      this._attachHandWeapon(model, ['handr', 'wristr', 'lowerarmr'], 'modular_sci_fi_guns_pack_AR_3.glb', 0.72, [0, 0.05, 0.04], [0, -Math.PI * 0.5, Math.PI * 0.5], energyHex, 'rifle');
     } else if (cls.weapon === 'spear') {
-      weaponRig = this._mountHeroWeapon(wrap, 'medieval_weapons_pack_Spear.glb', 1.75, [-0.5, 0.95, 0.25], [0.25, 0, -0.12], energyHex, 1.25);
+      // Vertical Archmage Crystal Staff gripped right in the palm!
+      this._attachHandWeapon(model, ['handr', 'wristr', 'lowerarmr'], 'medieval_weapons_pack_Spear.glb', 1.54, [0, -0.08, 0.03], [Math.PI, 0, 0.12], energyHex, 'staff');
     } else if (cls.weapon === 'scythe') {
-      weaponRig = this._mountHeroWeapon(wrap, 'medieval_weapons_pack_Scythe.glb', 1.62, [-0.48, 0.98, 0.32], [0.35, 0.4, -0.2], energyHex, 1.3);
+      this._attachHandWeapon(model, ['handr', 'wristr', 'lowerarmr'], 'medieval_weapons_pack_Scythe.glb', 1.46, [0, 0.06, 0.02], [Math.PI * 0.52, Math.PI * 0.5, 0], energyHex, 'scythe');
     }
     if (cls.offhand === 'shield') {
-      this._mountHeroWeapon(wrap, 'medieval_weapons_pack_Shield_Heater_2.glb', 0.82, [0.46, 1.02, 0.28], [0.1, 0.45, 0], 0x22d8ff, 0.65);
+      this._attachHandWeapon(model, ['handl', 'wristl', 'lowerarml'], 'medieval_weapons_pack_Shield_Heater_2.glb', 0.62, [0.05, 0.06, 0.04], [0, Math.PI * 0.5, 0], 0x22d8ff, 'shield');
     }
 
     // Arcanist Orbiting Arcane Halo & Crystals!
     let orbitGroup = null;
     if (cls.hasCrystals) {
       orbitGroup = new THREE.Group();
-      orbitGroup.position.set(0, 1.5, -0.32);
+      orbitGroup.position.set(0, 1.42, -0.32);
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.62, 0.025, 8, 28),
+        new THREE.TorusGeometry(0.56, 0.022, 8, 28),
         new THREE.MeshBasicMaterial({ color: energyHex, transparent: true, opacity: 0.78 })
       );
       orbitGroup.add(halo);
       for (let i = 0; i < 3; i++) {
         const a = (i / 3) * Math.PI * 2;
         const cr = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.12, 0),
-          new THREE.MeshToonMaterial({ color: energyHex, emissive: energyHex, emissiveIntensity: 1.3, gradientMap: TOON_GRAD })
+          new THREE.OctahedronGeometry(0.11, 0),
+          new THREE.MeshToonMaterial({ color: energyHex, emissive: energyHex, emissiveIntensity: 1.2, gradientMap: TOON_GRAD })
         );
         cr.scale.set(0.7, 1.5, 0.7);
-        cr.position.set(Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0);
+        cr.position.set(Math.cos(a) * 0.56, Math.sin(a) * 0.56, 0);
         orbitGroup.add(cr);
       }
       wrap.add(orbitGroup);
     }
 
-    // Technomancer Floating AI Companion Drone!
+    // Technomancer Floating AI Companion Drone (framed cleanly beside shoulder!)
     let droneObj = null;
     if (cls.hasDrone) {
       const drGlb = this.cache.get('cyberpunk_pack_Enemy_Flying_Gun.glb');
       if (drGlb) {
         droneObj = SkeletonUtils.clone(drGlb.scene);
-        droneObj.scale.setScalar(0.32);
-        droneObj.position.set(0.85, 1.85, 0.15);
+        droneObj.scale.setScalar(0.28);
+        droneObj.position.set(0.78, 1.56, 0.14);
         this.applyCelStyle(droneObj, { outline: true, outlineScale: 1.05, tintHex: profile.energyColor || '#38f0b8' });
         wrap.add(droneObj);
       }
