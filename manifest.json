@@ -1,0 +1,11 @@
+{
+  "name": "Aetherion: Voidfront",
+  "short_name": "Aetherion",
+  "description": "Science-Fantasy 2D Top-Down MMO — Heavy Grind & Modular Vertical Progression",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#070a10",
+  "theme_color": "#0c1320",
+  "icons": []
+}

@@ -1,0 +1,1623 @@
+import {
+  SAVE_KEY, MAX_LEVEL, XP_TABLE, ACTIVE_SLOT_LEVELS, PASSIVE_SOCKET_LEVELS,
+  getUnlockedActiveSlots, getUnlockedPassiveSockets, getBaseCap, getMaxModuleMk, masteryXpNeeded,
+  SKIN_TONES, EYE_COLORS, HAIR_STYLES, HAIR_COLORS, SUIT_STYLES, SUIT_COLORS, ENERGY_COLORS,
+  WEAPONS, ACTIVE_MODULES, PASSIVE_MODULES, GEAR_DB, gearStats, MOB_TYPES, TUTORIAL_STEPS, BOUNTIES_DB, NPCS
+} from './data.js';
+import { drawModularCharacter, drawEnemy, drawNpc } from './character.js';
+import { TILE, buildWorldMap, isWalkable, isSafeZone, getZone, renderTilesAndCollectProps, drawWorldProp, renderMinimap } from './world.js';
+
+// =========================================================================
+// 1. STATE & PERSISTENCE
+// =========================================================================
+function createFreshState(charOverride = null) {
+  const char = Object.assign({
+    name: 'Kaelen', body: 'male', skin: 1, eye: 0,
+    hairStyle: 'short', hairColor: 0, suitStyle: 'explorer', suitColor: 0, energy: 0
+  }, charOverride || {});
+
+  return {
+    char,
+    x: 16.5, y: 34.0, dir: 'up', moving: false, walkPhase: 0, moveTarget: null,
+    lv: 1, xp: 0, hp: 130, mp: 60,
+    cr: 80, fr: 4, nc: 0, // Creditos, Fragmentos, Nucleos Raros
+    pots: { hp: 5, mp: 5 },
+    weaponMode: 'melee',
+    mastery: { melee: 1, ranged: 1, arcane: 1, defense: 1 },
+    masteryXp: { melee: 0, ranged: 0, arcane: 0, defense: 0 },
+    equip: { weapon: null, armor: null, core: null, relic: null }, // { id, plus }
+    bag: [], // array of { id, plus }
+    modules: {
+      ownedActive: ['sk_plasma', 'sk_triple', 'sk_nova'],
+      ownedPassive: [],
+      ranks: { sk_plasma: 1, sk_triple: 1, sk_nova: 1 },
+      activeSlots: ['sk_plasma', null, null],
+      passiveSlots: []
+    },
+    tutorial: { step: 0, done: false, dummyHits: 0, slimeKills: 0, alphaDead: false },
+    bounty: { activeId: null, progress: 0 },
+    kills: 0, bossKills: 0, hitCounter: 0,
+    autoAtk: false,
+    atkTimer: 0, atkMaxCd: 0.72,
+    skillTimers: [0, 0, 0],
+    animState: 'idle', animTimer: 0, animDur: 0.28,
+    shieldTimer: 0, hurtFlash: 0
+  };
+}
+
+let state = createFreshState();
+let targetMob = null;
+let mobs = [], loots = [], projectiles = [], turrets = [], particles = [], effects = [], floatTexts = [];
+let nextId = 1, screenShake = 0, currentScreen = 'title';
+
+function saveGame() {
+  try {
+    const s = {
+      char: state.char, x: state.x, y: state.y, lv: state.lv, xp: state.xp, hp: state.hp, mp: state.mp,
+      cr: state.cr, fr: state.fr, nc: state.nc, pots: state.pots, weaponMode: state.weaponMode,
+      mastery: state.mastery, masteryXp: state.masteryXp, equip: state.equip, bag: state.bag,
+      modules: state.modules, tutorial: state.tutorial, bounty: state.bounty,
+      kills: state.kills, bossKills: state.bossKills
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+  } catch (_) {}
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    const fresh = createFreshState(d.char);
+    state = Object.assign(fresh, d);
+    state.pots = Object.assign(fresh.pots, d.pots);
+    state.mastery = Object.assign(fresh.mastery, d.mastery);
+    state.masteryXp = Object.assign(fresh.masteryXp, d.masteryXp);
+    state.equip = Object.assign(fresh.equip, d.equip);
+    state.modules = Object.assign(fresh.modules, d.modules);
+    state.tutorial = Object.assign(fresh.tutorial, d.tutorial);
+    state.bounty = Object.assign(fresh.bounty, d.bounty);
+    state.skillTimers = [0, 0, 0];
+    if (!isWalkable(state.x, state.y)) { state.x = 16.5; state.y = 33.5; }
+    return true;
+  } catch (_) { return false; }
+}
+
+// =========================================================================
+// 2. DERIVED STATS, CAP & SYNERGIES
+// =========================================================================
+function getMaxCap() {
+  return getBaseCap(state.lv) + gearStats(state.equip.core).cap;
+}
+function getUsedCap() {
+  let u = 0;
+  for (const id of state.modules.activeSlots) if (id && ACTIVE_MODULES[id]) u += ACTIVE_MODULES[id].cap;
+  for (const id of state.modules.passiveSlots) if (id && PASSIVE_MODULES[id]) u += PASSIVE_MODULES[id].cap;
+  return u;
+}
+function getPassiveRank(id) {
+  return state.modules.passiveSlots.includes(id) ? (state.modules.ranks[id] || 1) : 0;
+}
+function getSynergies() {
+  let tech = 0, arc = 0;
+  for (const id of state.modules.activeSlots) if (id && ACTIVE_MODULES[id]) { if (ACTIVE_MODULES[id].kind === 'tech') tech++; else arc++; }
+  for (const id of state.modules.passiveSlots) if (id && PASSIVE_MODULES[id]) { if (PASSIVE_MODULES[id].kind === 'tech') tech++; else arc++; }
+  return {
+    tech, arc,
+    overclock: tech >= 2 ? (tech >= 4 ? 0.25 : 0.15) : 0,
+    resonance: arc >= 2 ? (arc >= 4 ? 0.25 : 0.15) : 0,
+    magitek: tech >= 1 && arc >= 1
+  };
+}
+function getMaxHp() {
+  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).hp, 0);
+  return 100 + state.lv * 26 + state.mastery.defense * 8 + g;
+}
+function getMaxMp() {
+  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).mp, 0);
+  const syn = getSynergies();
+  const base = 50 + state.lv * 10 + state.mastery.arcane * 5 + g;
+  return Math.round(base * (syn.resonance ? 1.15 : 1));
+}
+function getAtk() {
+  const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
+  const mast = state.mastery[wDef.mastery] || 1;
+  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).atk, 0);
+  const cryo = getPassiveRank('p_cryo') ? (5 + getPassiveRank('p_cryo') * 4) : 0;
+  return 10 + state.lv * 3 + Math.round(mast * 3.4) + g + cryo;
+}
+function getDef() {
+  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).def, 0);
+  return 3 + state.lv * 2 + Math.round(state.mastery.defense * 2.2) + g + (state.shieldTimer > 0 ? 16 : 0);
+}
+
+// =========================================================================
+// 3. FEEDBACK, VFX, AUDIO & LOG
+// =========================================================================
+let audioCtx = null, soundOn = true;
+function playSfx(type) {
+  if (!soundOn) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    if (type === 'hit') { osc.type = 'square'; osc.frequency.setValueAtTime(185, now); osc.frequency.exponentialRampToValueAtTime(65, now + 0.08); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); osc.start(now); osc.stop(now + 0.08); }
+    else if (type === 'shoot') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(540, now); osc.frequency.exponentialRampToValueAtTime(175, now + 0.09); gain.gain.setValueAtTime(0.04, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09); osc.start(now); osc.stop(now + 0.09); }
+    else if (type === 'skill') { osc.type = 'square'; osc.frequency.setValueAtTime(290, now); osc.frequency.exponentialRampToValueAtTime(760, now + 0.16); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18); osc.start(now); osc.stop(now + 0.18); }
+    else if (type === 'levelup') { osc.type = 'triangle'; osc.frequency.setValueAtTime(440, now); osc.frequency.setValueAtTime(554, now + 0.08); osc.frequency.setValueAtTime(659, now + 0.16); osc.frequency.setValueAtTime(880, now + 0.24); gain.gain.setValueAtTime(0.09, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4); osc.start(now); osc.stop(now + 0.4); }
+    else if (type === 'loot') { osc.type = 'sine'; osc.frequency.setValueAtTime(520, now); osc.frequency.setValueAtTime(760, now + 0.05); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14); osc.start(now); osc.stop(now + 0.14); }
+  } catch (_) {}
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toastBanner');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+const logs = [];
+function addLog(msg, col = '#9eb5d1') {
+  logs.push({ msg, col });
+  if (logs.length > 4) logs.shift();
+  document.getElementById('logFeed').innerHTML = logs
+    .map(l => `<div class="log-line" style="border-left-color:${l.col};color:${l.col}">${l.msg}</div>`).join('');
+}
+
+function addFloat(x, y, text, color = '#fff', size = 12) {
+  floatTexts.push({ x, y, text, color, size, life: 1.0, maxLife: 1.0, vy: -26 });
+}
+function addRing(x, y, maxR, color) {
+  effects.push({ kind: 'ring', x, y, r: 4, maxR, color, life: 0.3, maxLife: 0.3 });
+}
+function addArc(x, y, angle, color, radius = 26) {
+  effects.push({ kind: 'arc', x, y, angle, color, radius, life: 0.2, maxLife: 0.2 });
+}
+function addBolt(x1, y1, x2, y2, color) {
+  effects.push({ kind: 'bolt', x1, y1, x2, y2, color, life: 0.18, maxLife: 0.18 });
+}
+function addBurst(x, y, color, count = 10, gravity = 0) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2, spd = 24 + Math.random() * 68;
+    particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - (gravity ? 22 : 0), gravity, size: 2 + Math.floor(Math.random() * 2), color, life: 0.3 + Math.random() * 0.22, maxLife: 0.52 });
+  }
+}
+
+// =========================================================================
+// 4. WORLD SPAWNING (5 VERTICAL ZONES LV 1-19 + 6% GOLDEN ELITES)
+// =========================================================================
+function spawnMob(typeKey, x, y, forceNormal = false) {
+  const def = MOB_TYPES[typeKey];
+  const isElite = !forceNormal && !def.isDummy && !def.isBoss && !def.isMini && Math.random() < 0.06;
+  const maxHp = Math.round(def.hp * (isElite ? 2.2 : 1));
+  mobs.push({
+    id: nextId++, typeKey, def, isElite,
+    homeX: x, homeY: y, x, y,
+    hp: maxHp, maxHp,
+    atkTimer: Math.random() * 1.2, bossAoeTimer: 5.0, telegraph: null,
+    wanderTimer: Math.random() * 3, wanderDir: { x: 0, y: 0 },
+    dead: false, respawnTimer: 0, hitFlash: 0, chillTimer: 0,
+    kbX: 0, kbY: 0, lungeX: 0, lungeY: 0, movePhase: Math.random() * 6
+  });
+}
+
+function populateWorld() {
+  mobs = [];
+  // Training Dummies inside Posto Aether-01
+  spawnMob('dummy', 21.0, 29.5, true);
+  spawnMob('dummy', 21.0, 34.5, true);
+
+  const pack = (type, n, x1, y1, x2, y2) => {
+    let placed = 0, tries = 0;
+    while (placed < n && tries < 300) {
+      tries++;
+      const tx = x1 + Math.floor(Math.random() * (x2 - x1 + 1)) + 0.5;
+      const ty = y1 + Math.floor(Math.random() * (y2 - y1 + 1)) + 0.5;
+      if (!isWalkable(tx, ty) || isSafeZone(Math.floor(tx), Math.floor(ty))) continue;
+      spawnMob(type, tx, ty);
+      placed++;
+    }
+  };
+
+  // Zone 2: Clareira de Cristal (Lv 1-5)
+  pack('slime', 14, 4, 14, 24, 24);
+  pack('slime', 8, 3, 27, 8, 42);
+  pack('drone', 10, 4, 4, 24, 18);
+  spawnMob('drone_alpha', 16.5, 11.5, true); // Tutorial Step 5 Elite!
+  pack('stalker', 9, 4, 40, 24, 56);
+  spawnMob('boss_lv5', 11.5, 52.5, true);
+
+  // Zone 3: Ruinas Exteriores (Lv 6-10)
+  pack('wolf', 10, 28, 10, 45, 28);
+  pack('sentinel', 10, 28, 22, 46, 42);
+  pack('technomage', 9, 32, 6, 46, 24);
+  spawnMob('boss_lv10', 38.5, 12.5, true);
+
+  // Zone 4: Ruinas Profundas (Lv 11-15)
+  pack('automaton', 11, 50, 8, 74, 30);
+  pack('golem', 10, 50, 24, 74, 43);
+  spawnMob('boss_lv15', 66.5, 18.5, true);
+
+  // Zone 5: Fenda do Vazio (Lv 16-19)
+  pack('wraith', 10, 46, 48, 74, 60);
+  pack('guard', 8, 52, 49, 75, 60);
+  spawnMob('boss_lv19', 66.0, 56.0, true);
+}
+
+// =========================================================================
+// 5. TUTORIAL ENGINE (5 INTEGRATED PLAYABLE STEPS LV 1 -> LV 3)
+// =========================================================================
+function advanceTutorial(toStep) {
+  if (state.tutorial.done || state.tutorial.step >= toStep) return;
+  state.tutorial.step = toStep;
+
+  if (toStep === 1) {
+    gainXp(30);
+    showToast('TUTORIAL 1/5 COMPLETO // +30 XP');
+    addLog('Passo 2: Testa o Auto-Attack no Dummy de Treino.', '#56ccf2');
+  } else if (toStep === 2) {
+    gainXp(50);
+    if (!state.equip.weapon) state.equip.weapon = { id: 'w_t1', plus: 0 };
+    showToast('TUTORIAL 2/5 // LAMINA SUCATA T1 EQUIPADA!');
+    addLog('Passo 3: Sai a Norte/Oeste e derrota 4 Slimes Quanticos.', '#56ccf2');
+  } else if (toStep === 3) {
+    if (!state.modules.ownedPassive.includes('p_ricochet')) {
+      state.modules.ownedPassive.push('p_ricochet');
+      state.modules.ranks.p_ricochet = 1;
+    }
+    if (state.lv < 2) gainXp(Math.max(1, XP_TABLE[1] - state.xp));
+    showToast('TUTORIAL 3/5 // CHIP RICOCHETE OBTIDO!');
+    addLog('Passo 4: Abre CHASSI e encaixa o Chip Ricochete.', '#56ccf2');
+  } else if (toStep === 4) {
+    if (!state.modules.ownedPassive.includes('p_vamp')) {
+      state.modules.ownedPassive.push('p_vamp');
+      state.modules.ranks.p_vamp = 1;
+    }
+    showToast('TUTORIAL 4/5 // RUNA SANGUESSUGA DESBLOQUEADA!');
+    addLog('Passo 5: Derrota o Drone Alfa (Lv 3) a Norte e cura na Lyra.', '#56ccf2');
+  } else if (toStep >= 5) {
+    state.tutorial.done = true;
+    if (state.lv < 3) gainXp(Math.max(1, XP_TABLE[2] - state.xp));
+    state.cr += 100; state.fr += 6;
+    showToast('TUTORIAL CONCLUIDO // BEM-VINDO AO GRIND LV 1-19!');
+    addLog('Tutorial completo! Fala com Kael para Contratos de Caca.', '#ffd46b');
+  }
+  saveGame();
+  updateHud();
+}
+
+function getTutorialGuideTarget() {
+  if (state.tutorial.done) return null;
+  const s = state.tutorial.step;
+  if (s === 0) return { x: 16.5, y: 29.5 };
+  if (s === 1) return { x: 21.0, y: 29.5 };
+  if (s === 2) return { x: 16.5, y: 22.0 };
+  if (s === 4) {
+    if (!state.tutorial.alphaDead) return { x: 16.5, y: 11.5 };
+    return { x: 13.5, y: 31.5 };
+  }
+  return null;
+}
+
+// =========================================================================
+// 6. PROGRESSION, COMBAT, AUTO-ATTACK & MODULAR PROCS
+// =========================================================================
+function gainMastery(key, amt) {
+  state.masteryXp[key] = (state.masteryXp[key] || 0) + amt;
+  const need = masteryXpNeeded(state.mastery[key]);
+  if (state.masteryXp[key] >= need) {
+    state.masteryXp[key] -= need;
+    state.mastery[key]++;
+    const names = { melee: 'LAMINA', ranged: 'PRECISAO', arcane: 'ARCANO', defense: 'BLINDAGEM' };
+    addFloat(state.x * TILE, state.y * TILE - 32, `${names[key]} ${state.mastery[key]}!`, '#56ccf2', 12);
+    addLog(`Maestria ${names[key]} subiu para ${state.mastery[key]}.`, '#56ccf2');
+    playSfx('levelup');
+    saveGame();
+  }
+}
+
+function gainXp(amount) {
+  if (state.lv >= MAX_LEVEL) return;
+  const siphon = getPassiveRank('p_siphon');
+  const mult = siphon ? (1 + (10 + siphon * 5) / 100) : 1;
+  state.xp += Math.round(amount * mult);
+  while (state.lv < MAX_LEVEL && state.xp >= XP_TABLE[state.lv]) {
+    state.xp -= XP_TABLE[state.lv];
+    state.lv++;
+    state.hp = getMaxHp();
+    state.mp = getMaxMp();
+    addFloat(state.x * TILE, state.y * TILE - 38, `LEVEL UP! LV ${state.lv}`, '#ffd46b', 14);
+    addRing(state.x * TILE, state.y * TILE, 56, '#ffd46b');
+    addBurst(state.x * TILE, state.y * TILE, '#ffd46b', 16, 40);
+    playSfx('levelup');
+    showToast(`NIVEL ${state.lv} // CAP BASE ${getBaseCap(state.lv)}`);
+    addLog(`Subiste para Nivel ${state.lv}!`, '#ffd46b');
+    if (ACTIVE_SLOT_LEVELS.includes(state.lv)) addLog(`NOVO SLOT DE SKILL ATIVA DESBLOQUEADO!`, '#3ce0ff');
+    if (PASSIVE_SOCKET_LEVELS.includes(state.lv)) addLog(`NOVO SOCKET PASSIVO NO EXO-CHASSI!`, '#c77dff');
+  }
+  saveGame();
+  updateHud();
+}
+
+function damageMob(mob, rawDmg, isSkill = false, allowProcs = true) {
+  if (mob.dead) return;
+  const critMk = getPassiveRank('p_crit');
+  const echoMk = getPassiveRank('p_echo');
+  let critCh = isSkill ? 0.2 : 0.11;
+  let critMult = 1.55;
+  if (state.weaponMode === 'ranged') critCh += Math.min(0.18, state.mastery.ranged * 0.005);
+  if (critMk && state.mp >= 2) { state.mp -= 2; critCh += (16 + critMk * 5) / 100; critMult += 0.25; }
+  if (isSkill && echoMk) rawDmg *= (1 + (14 + echoMk * 6) / 100);
+
+  const isCrit = Math.random() < critCh;
+  const variance = 0.88 + Math.random() * 0.24;
+  const armorPen = state.weaponMode === 'melee' ? 0.32 : 0.42;
+  const dmg = Math.max(2, Math.floor((rawDmg * variance - mob.def.def * armorPen) * (isCrit ? critMult : 1)));
+
+  mob.hitFlash = 0.14;
+  if (isCrit) screenShake = Math.max(screenShake, 3);
+  const kdx = mob.x - state.x, kdy = mob.y - state.y, kd = Math.hypot(kdx, kdy) || 1;
+  if (!mob.def.isDummy) { mob.kbX = (kdx / kd) * (isCrit ? 6 : 3.2); mob.kbY = (kdy / kd) * (isCrit ? 6 : 3.2); }
+
+  if (getPassiveRank('p_cryo') && !mob.def.isDummy) mob.chillTimer = 2.5;
+  const vampMk = getPassiveRank('p_vamp');
+  if (vampMk && !mob.def.isDummy) state.hp = Math.min(getMaxHp(), state.hp + Math.max(1, Math.floor(dmg * ((8 + vampMk * 3) / 100))));
+
+  const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
+  gainMastery(wDef.mastery, isSkill ? 6 : 4);
+
+  if (mob.def.isDummy) {
+    addFloat(mob.x * TILE, mob.y * TILE - 22, isCrit ? `CRIT ${dmg}` : `${dmg}`, isCrit ? '#ffd46b' : '#7ee3ff', isCrit ? 13 : 11);
+    if (!state.tutorial.done && state.tutorial.step === 1) {
+      state.tutorial.dummyHits++;
+      if (state.tutorial.dummyHits >= 3) advanceTutorial(2);
+    }
+    return;
+  }
+
+  mob.hp = Math.max(0, mob.hp - dmg);
+  addFloat(mob.x * TILE, mob.y * TILE - 22, isCrit ? `CRIT ${dmg}` : `${dmg}`, isCrit ? '#ffd46b' : '#f2f7fc', isCrit ? 13 : 11);
+
+  if (allowProcs) {
+    state.hitCounter++;
+    const rico = getPassiveRank('p_ricochet');
+    if (rico) {
+      const other = mobs.find(o => o !== mob && !o.dead && !o.def.isDummy && Math.hypot(o.x - mob.x, o.y - mob.y) <= 3.8);
+      if (other) {
+        addBolt(mob.x * TILE, mob.y * TILE, other.x * TILE, other.y * TILE, '#56e8ff');
+        damageMob(other, rawDmg * ((35 + rico * 12) / 100), false, false);
+      }
+    }
+    const over = getPassiveRank('p_overload');
+    if (over && state.hitCounter % 4 === 0 && !mob.dead) {
+      addBolt(state.x * TILE, state.y * TILE - 10, mob.x * TILE, mob.y * TILE, '#d59bff');
+      damageMob(mob, getAtk() * ((55 + over * 18) / 100), true, false);
+    }
+    const syn = getSynergies();
+    if (syn.magitek && state.hitCounter % 5 === 0) {
+      addRing(mob.x * TILE, mob.y * TILE, 58, '#ffd46b');
+      addFloat(mob.x * TILE, mob.y * TILE - 38, 'MAGITEK!', '#ffd46b', 11);
+      for (const o of mobs) if (!o.dead && !o.def.isDummy && Math.hypot(o.x - mob.x, o.y - mob.y) <= 2.3) damageMob(o, getAtk() * 0.78, true, false);
+    }
+  }
+
+  if (mob.hp <= 0) killMob(mob);
+}
+
+function killMob(mob) {
+  mob.dead = true;
+  mob.respawnTimer = mob.def.isBoss ? 40 : 10 + Math.random() * 6;
+  if (targetMob === mob) {
+    targetMob = null;
+    // If Auto-Attack is engaged, seamlessly acquire next nearby target!
+    if (state.autoAtk) {
+      const next = findNearestMob(6.8);
+      if (next) targetMob = next;
+    }
+  }
+
+  addBurst(mob.x * TILE, mob.y * TILE, mob.def.acc, mob.def.isBoss ? 26 : 14, 90);
+  const eliteMult = mob.isElite ? 3 : 1;
+  const xpGain = mob.def.xp * eliteMult;
+  const crGain = (mob.def.cr[0] + Math.floor(Math.random() * (mob.def.cr[1] - mob.def.cr[0] + 1))) * (mob.isElite ? 2 : 1);
+  const frGain = (mob.def.fr[0] + Math.floor(Math.random() * (mob.def.fr[1] - mob.def.fr[0] + 1))) + (mob.isElite ? 2 : 0);
+  const gotCore = Math.random() < (mob.def.nc + (mob.isElite ? 0.35 : 0));
+
+  state.cr += crGain;
+  state.fr += frGain;
+  if (gotCore) state.nc += 1;
+  state.kills++;
+  if (mob.def.isBoss) state.bossKills++;
+
+  const siphon = getPassiveRank('p_siphon');
+  if (siphon) state.mp = Math.min(getMaxMp(), state.mp + 6 + siphon * 3);
+
+  addFloat(mob.x * TILE, mob.y * TILE - 34, `+${xpGain}XP +${crGain}CR +${frGain}FR${gotCore ? ' +1NC' : ''}`, '#3be08d', 10);
+  gainXp(xpGain);
+
+  // Drop gear / flasks
+  if (Math.random() < 0.25) loots.push({ id: nextId++, kind: 'pot', pot: Math.random() < 0.55 ? 'hp' : 'mp', x: mob.x, y: mob.y, life: 40 });
+  if (mob.def.drops.length && Math.random() < (mob.def.isBoss ? 0.65 : mob.isElite ? 0.35 : 0.12)) {
+    const gid = mob.def.drops[Math.floor(Math.random() * mob.def.drops.length)];
+    loots.push({ id: nextId++, kind: 'gear', gearId: gid, x: mob.x + 0.35, y: mob.y + 0.2, life: 50 });
+  }
+
+  // Tutorial progress
+  if (!state.tutorial.done) {
+    if (state.tutorial.step === 2 && mob.typeKey === 'slime') {
+      state.tutorial.slimeKills++;
+      addLog(`Slimes derrotados: ${state.tutorial.slimeKills}/4`, '#56ccf2');
+      if (state.tutorial.slimeKills >= 4) advanceTutorial(3);
+    } else if (state.tutorial.step === 4 && mob.typeKey === 'drone_alpha') {
+      state.tutorial.alphaDead = true;
+      showToast('DRONE ALFA DERROTADO // CURA NA LYRA!');
+      addLog('Volta a Cidadela e fala com a Lyra para concluir o Tutorial.', '#38e08c');
+    }
+  }
+
+  // Bounty progress
+  if (state.bounty.activeId) {
+    const b = BOUNTIES_DB.find(x => x.id === state.bounty.activeId);
+    if (b && b.targets.includes(mob.typeKey) && state.bounty.progress < b.req) {
+      state.bounty.progress++;
+      if (state.bounty.progress >= b.req) showToast(`CONTRATO PRONTO: ${b.title}`);
+    }
+  }
+
+  if (mob.def.isBoss) {
+    showToast(`BOSS DERROTADO: ${mob.def.name}!`);
+    addLog(`Derrotaste o Boss ${mob.def.name}!`, '#ffd46b');
+  }
+  saveGame();
+  updateHud();
+}
+
+function damageHero(rawDmg) {
+  if (isSafeZone(Math.floor(state.x), Math.floor(state.y))) return;
+  const dmg = Math.max(1, Math.floor(rawDmg * (0.88 + Math.random() * 0.24) - getDef() * 0.55));
+  state.hp = Math.max(0, state.hp - dmg);
+  state.hurtFlash = 0.16;
+  screenShake = Math.max(screenShake, 2.8);
+  addFloat(state.x * TILE, state.y * TILE - 26, `-${dmg}`, '#ff596c', 12);
+  gainMastery('defense', 3);
+
+  const thorns = getPassiveRank('p_thorns');
+  if (thorns) {
+    addRing(state.x * TILE, state.y * TILE, 54, '#3ce0ff');
+    for (const m of mobs) if (!m.dead && !m.def.isDummy && Math.hypot(m.x - state.x, m.y - state.y) <= 2.5) damageMob(m, 18 + thorns * 11, false, false);
+  }
+
+  if (state.hp <= 0) {
+    // Approved GDD Rule: 8% current-level XP penalty (never de-levels or drops gear)
+    const xpLost = Math.floor(state.xp * 0.08);
+    state.xp = Math.max(0, state.xp - xpLost);
+    state.x = 16.5; state.y = 33.0;
+    state.moveTarget = null; targetMob = null; state.autoAtk = false;
+    state.hp = getMaxHp(); state.mp = getMaxMp();
+    addRing(state.x * TILE, state.y * TILE, 50, '#38e08c');
+    showToast(`DERROTADO // -${xpLost} XP (8%) // BASE`);
+    addLog(`Foste derrotado (-${xpLost} XP) e voltaste ao Posto.`, '#ff596c');
+    saveGame();
+  }
+  updateHud();
+}
+
+function findNearestMob(maxDist = 8.5) {
+  let best = null, bestD = maxDist;
+  for (const m of mobs) {
+    if (m.dead) continue;
+    if (m.def.isDummy && !isSafeZone(Math.floor(state.x), Math.floor(state.y))) continue;
+    const d = Math.hypot(m.x - state.x, m.y - state.y);
+    if (d < bestD) { bestD = d; best = m; }
+  }
+  return best;
+}
+
+function triggerActiveSkill(slotIdx) {
+  if (slotIdx >= getUnlockedActiveSlots(state.lv)) {
+    showToast(`SLOT DESBLOQUEIA NO LV ${ACTIVE_SLOT_LEVELS[slotIdx]}`);
+    return;
+  }
+  const modId = state.modules.activeSlots[slotIdx];
+  const mod = modId ? ACTIVE_MODULES[modId] : null;
+  if (!mod) { showToast('EQUIPA UMA SKILL NO CHASSI'); return; }
+  if (state.skillTimers[slotIdx] > 0) return;
+  if (state.mp < mod.mp) { showToast(`PRECISAS DE ${mod.mp} MP`); return; }
+
+  const mk = state.modules.ranks[modId] || 1;
+  const syn = getSynergies();
+  const echo = getPassiveRank('p_echo');
+  const cdMult = Math.max(0.45, 1 - syn.resonance - (echo ? (12 + echo * 4) / 100 : 0));
+
+  state.mp -= mod.mp;
+  state.skillTimers[slotIdx] = mod.cd * cdMult;
+  state.animState = mod.kind === 'arc' ? 'cast' : 'attack';
+  state.animDur = 0.34; state.animTimer = 0.34;
+  playSfx('skill');
+
+  const atk = getAtk();
+  if (modId === 'sk_plasma') {
+    addRing(state.x * TILE, state.y * TILE, 84, '#3ce0ff');
+    addArc(state.x * TILE, state.y * TILE, 0, '#9ef0ff', 38);
+    addArc(state.x * TILE, state.y * TILE, Math.PI, '#3ce0ff', 38);
+    for (const m of mobs) if (!m.dead && Math.hypot(m.x - state.x, m.y - state.y) <= 2.8) damageMob(m, atk * (1.7 + mk * 0.25), true);
+  } else if (modId === 'sk_triple') {
+    const near = mobs.filter(m => !m.dead && Math.hypot(m.x - state.x, m.y - state.y) <= 6.8)
+      .sort((a, b) => Math.hypot(a.x - state.x, a.y - state.y) - Math.hypot(b.x - state.x, b.y - state.y))
+      .slice(0, 2 + Math.min(3, mk));
+    for (const m of near) projectiles.push({ fromHero: true, x: state.x, y: state.y, target: m, speed: 14.5, color: '#3be08d', dmg: atk * (1.35 + mk * 0.22), isSkill: true });
+  } else if (modId === 'sk_nova') {
+    const cx = (targetMob && !targetMob.dead) ? targetMob.x : state.x;
+    const cy = (targetMob && !targetMob.dead) ? targetMob.y : state.y;
+    addRing(cx * TILE, cy * TILE, 94, '#c77dff');
+    addBurst(cx * TILE, cy * TILE, '#e8baff', 18, 25);
+    for (const m of mobs) if (!m.dead && Math.hypot(m.x - cx, m.y - cy) <= 3.0) damageMob(m, atk * (1.85 + mk * 0.28), true);
+  } else if (modId === 'sk_blink') {
+    addBurst(state.x * TILE, state.y * TILE, '#c77dff', 12, 0);
+    let dx = 0, dy = 0;
+    if (targetMob && !targetMob.dead) { const d = Math.hypot(targetMob.x - state.x, targetMob.y - state.y) || 1; dx = (targetMob.x - state.x) / d; dy = (targetMob.y - state.y) / d; }
+    else { if (state.dir === 'right') dx = 1; else if (state.dir === 'left') dx = -1; else if (state.dir === 'down') dy = 1; else dy = -1; }
+    for (let st = 3.2; st >= 0.8; st -= 0.4) {
+      if (isWalkable(state.x + dx * st, state.y + dy * st)) { state.x += dx * st; state.y += dy * st; break; }
+    }
+    addRing(state.x * TILE, state.y * TILE, 66, '#e8baff');
+    for (const m of mobs) if (!m.dead && Math.hypot(m.x - state.x, m.y - state.y) <= 2.4) damageMob(m, atk * (1.3 + mk * 0.25), true);
+  } else if (modId === 'sk_pulse') {
+    const h = 45 + mk * 22;
+    state.hp = Math.min(getMaxHp(), state.hp + h);
+    state.shieldTimer = 4.5;
+    addRing(state.x * TILE, state.y * TILE, 44, '#3be08d');
+    addFloat(state.x * TILE, state.y * TILE - 30, `+${h} HP // ESCUDO`, '#3be08d', 11);
+  } else if (modId === 'sk_turret') {
+    turrets = turrets.filter(t => t.life > 0).slice(-1);
+    turrets.push({ id: nextId++, x: state.x + 0.7, y: state.y + 0.3, life: 8 + mk * 2, maxLife: 8 + mk * 2, fireTimer: 0.2, dmg: atk * (0.65 + mk * 0.12) });
+    addRing(state.x * TILE, state.y * TILE, 36, '#3ce0ff');
+    addFloat(state.x * TILE, state.y * TILE - 28, 'TORRETA ATIVA', '#3ce0ff', 11);
+  }
+  updateHud();
+}
+
+function usePot(kind) {
+  if (kind === 'hp') {
+    if (state.pots.hp <= 0) { showToast('SEM FRASCOS HP'); return; }
+    const max = getMaxHp();
+    if (state.hp >= max) return;
+    state.pots.hp--;
+    const amt = Math.min(max - state.hp, 70 + state.lv * 16);
+    state.hp += amt;
+    addFloat(state.x * TILE, state.y * TILE - 28, `+${amt} HP`, '#3be08d', 12);
+    addRing(state.x * TILE, state.y * TILE, 28, '#3be08d');
+  } else {
+    if (state.pots.mp <= 0) { showToast('SEM FRASCOS MP'); return; }
+    const max = getMaxMp();
+    if (state.mp >= max) return;
+    state.pots.mp--;
+    const amt = Math.min(max - state.mp, 50 + state.lv * 10);
+    state.mp += amt;
+    addFloat(state.x * TILE, state.y * TILE - 28, `+${amt} MP`, '#3ce0ff', 12);
+    addRing(state.x * TILE, state.y * TILE, 28, '#3ce0ff');
+  }
+  playSfx('loot'); saveGame(); updateHud();
+}
+
+// =========================================================================
+// 7. SLIDE-OVER DRAWER UI (CHASSI, MOCHILA/REFORJA, CONTRATOS, LOJA, MAESTRIAS)
+// =========================================================================
+const drawerBackdrop = document.getElementById('drawerBackdrop');
+const drawerTitle = document.getElementById('drawerTitle');
+const drawerBody = document.getElementById('drawerBody');
+
+function openDrawer(title, html, onBind) {
+  drawerTitle.textContent = title;
+  drawerBody.innerHTML = html;
+  drawerBackdrop.classList.remove('hidden');
+  if (onBind) onBind(drawerBody);
+}
+function closeDrawer() { drawerBackdrop.classList.add('hidden'); }
+document.getElementById('btnCloseDrawer').addEventListener('click', closeDrawer);
+drawerBackdrop.addEventListener('click', e => { if (e.target === drawerBackdrop) closeDrawer(); });
+
+function openChassisDrawer(tab = 'active') {
+  const used = getUsedCap(), max = getMaxCap();
+  const maxAct = getUnlockedActiveSlots(state.lv);
+  const maxPas = getUnlockedPassiveSockets(state.lv);
+  const maxMk = getMaxModuleMk(state.lv);
+  const syn = getSynergies();
+
+  const header = `
+    <div class="well" style="padding:8px;display:flex;flex-direction:column;gap:5px;">
+      <div class="row" style="justify-content:space-between;font-weight:700;font-size:11px;">
+        <span>CAPACIDADE NUCLEO</span>
+        <span class="mono" style="color:${used >= max ? '#ffd46b' : '#56ccf2'}">${used} / ${max} CAP</span>
+      </div>
+      <div class="bar-track" style="height:7px;"><div style="height:100%;width:${Math.min(100, (used / max) * 100)}%;background:#2ca8dc;"></div></div>
+      <div class="row gap-1 mono" style="flex-wrap:wrap;font-size:9px;">
+        <span class="syn-tag syn-tech" style="opacity:${syn.overclock ? 1 : 0.35}">SOBRETENSAO (2+ TECH)</span>
+        <span class="syn-tag syn-arc" style="opacity:${syn.resonance ? 1 : 0.35}">RESSONANCIA (2+ ARC)</span>
+        <span class="syn-tag syn-mag" style="opacity:${syn.magitek ? 1 : 0.35}">MAGITEK (MISTO)</span>
+      </div>
+      <div class="mono" style="font-size:10px;color:#8fa6c4;">Reforja atual ate Mk.${maxMk} // FR: ${state.fr} // NC: ${state.nc}</div>
+    </div>
+    <div class="grid-2">
+      <button type="button" data-ctab="active" class="btn btn-sm ${tab === 'active' ? 'btn-primary' : ''}">SKILLS ATIVAS (${maxAct}/3)</button>
+      <button type="button" data-ctab="passive" class="btn btn-sm ${tab === 'passive' ? 'btn-arcane' : ''}">CHIPS &amp; RUNAS (${state.modules.passiveSlots.length}/${maxPas})</button>
+    </div>`;
+
+  let bodyHtml = '';
+  if (tab === 'active') {
+    bodyHtml = Object.values(ACTIVE_MODULES).map(m => {
+      const owned = state.modules.ownedActive.includes(m.id);
+      const mk = state.modules.ranks[m.id] || 1;
+      const eqSlot = state.modules.activeSlots.indexOf(m.id);
+      const frCost = mk * 5, crCost = mk * 90, ncCost = mk >= 2 ? mk - 1 : 0;
+      let actions = '';
+      if (!owned) {
+        actions = state.lv < m.reqLv
+          ? `<span class="mono" style="font-size:10px;color:#8fa6c4;">Requer LV ${m.reqLv}</span>`
+          : `<button type="button" data-buyact="${m.id}" class="btn btn-sm btn-gold">DESBLOQUEAR ${m.price} CR</button>`;
+      } else {
+        for (let s = 0; s < maxAct; s++) {
+          actions += eqSlot === s
+            ? `<button type="button" data-unact="${s}" class="btn btn-sm btn-danger">TIRAR S${s + 1}</button>`
+            : `<button type="button" data-eqact="${m.id}:${s}" class="btn btn-sm btn-primary">S${s + 1}</button>`;
+        }
+        if (mk < maxMk) actions += `<button type="button" data-upg="${m.id}" class="btn btn-sm btn-gold">MK.${mk + 1} (${frCost}FR${ncCost ? `/${ncCost}NC` : ''})</button>`;
+      }
+      return `
+        <div class="card-item" style="border-color:${eqSlot >= 0 ? '#46c8f0' : '#25344a'}">
+          <div class="row" style="justify-content:space-between;">
+            <b>${m.name} ${owned ? `<span class="mono" style="color:#ffd46b">Mk.${mk}</span>` : ''}</b>
+            <span class="mono" style="font-size:10px;color:${m.kind === 'tech' ? '#67ccf5' : '#dfb0ff'}">${m.kind === 'tech' ? 'TECH' : 'ARCANO'} // ${m.cap} CAP</span>
+          </div>
+          <div style="font-size:11px;color:#9eb5d1;">${m.desc(mk)}</div>
+          <div class="row gap-1" style="flex-wrap:wrap;">${actions}</div>
+        </div>`;
+    }).join('');
+  } else {
+    bodyHtml = `<div class="mono" style="font-size:10px;color:#8fa6c4;">Sockets desbloqueiam nos niveis: 2, 5, 10, 15, 18.</div>` +
+      Object.values(PASSIVE_MODULES).map(m => {
+        const owned = state.modules.ownedPassive.includes(m.id);
+        const mk = state.modules.ranks[m.id] || 1;
+        const eq = state.modules.passiveSlots.includes(m.id);
+        const frCost = mk * 5, crCost = mk * 90, ncCost = mk >= 2 ? mk - 1 : 0;
+        let actions = '';
+        if (!owned) {
+          actions = state.lv < m.reqLv
+            ? `<span class="mono" style="font-size:10px;color:#8fa6c4;">Requer LV ${m.reqLv}</span>`
+            : `<button type="button" data-buypas="${m.id}" class="btn btn-sm btn-gold">DESBLOQUEAR ${m.price} CR</button>`;
+        } else {
+          actions = eq
+            ? `<button type="button" data-togpas="${m.id}" class="btn btn-sm btn-danger">DESENCAIXAR</button>`
+            : `<button type="button" data-togpas="${m.id}" class="btn btn-sm btn-primary">ENCAIXAR (${m.cap} CAP)</button>`;
+          if (mk < maxMk) actions += `<button type="button" data-upg="${m.id}" class="btn btn-sm btn-gold">MK.${mk + 1} (${frCost}FR${ncCost ? `/${ncCost}NC` : ''})</button>`;
+        }
+        return `
+          <div class="card-item" style="border-color:${eq ? (m.kind === 'tech' ? '#3ce0ff' : '#c77dff') : '#25344a'}">
+            <div class="row" style="justify-content:space-between;">
+              <b>${m.name} ${owned ? `<span class="mono" style="color:#ffd46b">Mk.${mk}</span>` : ''}</b>
+              <span class="mono" style="font-size:10px;color:${m.kind === 'tech' ? '#67ccf5' : '#dfb0ff'}">${m.kind === 'tech' ? 'TECH' : 'ARCANO'} // ${m.cap} CAP</span>
+            </div>
+            <div style="font-size:11px;color:#9eb5d1;">${m.desc(mk)}</div>
+            <div class="row gap-1" style="flex-wrap:wrap;">${actions}</div>
+          </div>`;
+      }).join('');
+  }
+
+  openDrawer('EXO-CHASSI MODULAR', header + bodyHtml, body => {
+    body.querySelectorAll('[data-ctab]').forEach(b => b.addEventListener('click', () => openChassisDrawer(b.dataset.ctab)));
+    body.querySelectorAll('[data-buyact]').forEach(b => b.addEventListener('click', () => {
+      const m = ACTIVE_MODULES[b.dataset.buyact];
+      if (state.cr < m.price) { showToast('CREDITOS INSUFICIENTES'); return; }
+      state.cr -= m.price; state.modules.ownedActive.push(m.id); state.modules.ranks[m.id] = 1;
+      playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('active');
+    }));
+    body.querySelectorAll('[data-buypas]').forEach(b => b.addEventListener('click', () => {
+      const m = PASSIVE_MODULES[b.dataset.buypas];
+      if (state.cr < m.price) { showToast('CREDITOS INSUFICIENTES'); return; }
+      state.cr -= m.price; state.modules.ownedPassive.push(m.id); state.modules.ranks[m.id] = 1;
+      playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('passive');
+    }));
+    body.querySelectorAll('[data-eqact]').forEach(b => b.addEventListener('click', () => {
+      const [id, sStr] = b.dataset.eqact.split(':'), s = Number(sStr);
+      const prev = state.modules.activeSlots[s];
+      const other = state.modules.activeSlots.indexOf(id);
+      const delta = other >= 0 ? 0 : ACTIVE_MODULES[id].cap - (prev ? ACTIVE_MODULES[prev].cap : 0);
+      if (getUsedCap() + delta > getMaxCap()) { showToast('CAP INSUFICIENTE'); return; }
+      if (other >= 0) state.modules.activeSlots[other] = prev;
+      state.modules.activeSlots[s] = id;
+      playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('active');
+    }));
+    body.querySelectorAll('[data-unact]').forEach(b => b.addEventListener('click', () => {
+      state.modules.activeSlots[Number(b.dataset.unact)] = null;
+      saveGame(); updateHud(); openChassisDrawer('active');
+    }));
+    body.querySelectorAll('[data-togpas]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.togpas, idx = state.modules.passiveSlots.indexOf(id);
+      if (idx >= 0) state.modules.passiveSlots.splice(idx, 1);
+      else {
+        if (state.modules.passiveSlots.length >= maxPas) { showToast(`LIMITE ${maxPas} SOCKETS`); return; }
+        if (getUsedCap() + PASSIVE_MODULES[id].cap > getMaxCap()) { showToast('CAP INSUFICIENTE'); return; }
+        state.modules.passiveSlots.push(id);
+        if (!state.tutorial.done && state.tutorial.step === 3) advanceTutorial(4);
+      }
+      playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('passive');
+    }));
+    body.querySelectorAll('[data-upg]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.upg, mk = state.modules.ranks[id] || 1;
+      const frC = mk * 5, crC = mk * 90, ncC = mk >= 2 ? mk - 1 : 0;
+      if (state.fr < frC || state.cr < crC || state.nc < ncC) { showToast(`PRECISAS ${frC}FR / ${crC}CR${ncC ? ` / ${ncC}NC` : ''}`); return; }
+      state.fr -= frC; state.cr -= crC; state.nc -= ncC;
+      state.modules.ranks[id] = mk + 1;
+      playSfx('levelup'); showToast(`REFORJADO PARA MK.${mk + 1}!`);
+      saveGame(); updateHud(); openChassisDrawer(tab);
+    }));
+  });
+}
+
+function openBagDrawer() {
+  const fmtGear = (obj, extraBtns) => {
+    const base = GEAR_DB[obj.id], st = gearStats(obj);
+    const parts = [];
+    if (st.atk) parts.push(`+${st.atk} ATK`);
+    if (st.def) parts.push(`+${st.def} DEF`);
+    if (st.hp) parts.push(`+${st.hp} HP`);
+    if (st.mp) parts.push(`+${st.mp} MP`);
+    if (st.cap) parts.push(`+${st.cap} CAP`);
+    return `
+      <div class="card-item rar-t${base.tier}">
+        <div class="row" style="justify-content:space-between;">
+          <b>${base.name} <span class="mono" style="color:#ffd46b">${obj.plus ? `+${obj.plus}` : ''}</span></b>
+          <span class="mono" style="font-size:10px;color:#8fa6c4;">T${base.tier} // LV ${base.reqLv}</span>
+        </div>
+        <div class="mono" style="font-size:10px;color:#9eb5d1;">${parts.join(' / ')}</div>
+        <div class="row gap-1" style="flex-wrap:wrap;">${extraBtns}</div>
+      </div>`;
+  };
+
+  const slots = ['weapon','armor','core','relic'].map(sl => {
+    const obj = state.equip[sl];
+    if (!obj) return `<div class="well mono" style="padding:6px 8px;font-size:11px;color:#667b96;">${sl.toUpperCase()}: [VAZIO]</div>`;
+    const canRef = (obj.plus || 0) < 5;
+    const refFr = ((obj.plus || 0) + 1) * 4, refCr = ((obj.plus || 0) + 1) * 75;
+    return fmtGear(obj, `
+      ${canRef ? `<button type="button" data-reforge="${sl}" class="btn btn-sm btn-gold">REFORJA +${(obj.plus || 0) + 1} (${refFr}FR/${refCr}CR)</button>` : '<span class="mono" style="color:#ffd46b;font-size:10px;">MAX +5</span>'}
+      <button type="button" data-unequip="${sl}" class="btn btn-sm">TIRAR</button>
+    `);
+  }).join('');
+
+  const bagList = state.bag.length === 0
+    ? '<div class="well" style="padding:12px;text-align:center;color:#748aa6;">Mochila vazia. Caca monstros e bosses para drops T1-T4.</div>'
+    : state.bag.map((obj, idx) => {
+        const base = GEAR_DB[obj.id];
+        const sell = Math.floor(base.price * 0.45), fr = base.tier * 3;
+        return fmtGear(obj, `
+          <button type="button" data-equip="${idx}" class="btn btn-sm btn-primary">EQUIPAR</button>
+          <button type="button" data-salvage="${idx}" class="btn btn-sm btn-arcane">+${fr}FR</button>
+          <button type="button" data-sell="${idx}" class="btn btn-sm btn-gold">+${sell}CR</button>
+        `);
+      }).join('');
+
+  openDrawer(`MOCHILA (${state.bag.length}/24) // ATK ${getAtk()} // DEF ${getDef()}`, `
+    <div class="opt-label">EQUIPAMENTO ATIVO (REFORJA +0 A +5)</div>
+    ${slots}
+    <div class="opt-label" style="margin-top:4px;">ITENS NA MOCHILA</div>
+    ${bagList}
+  `, body => {
+    body.querySelectorAll('[data-reforge]').forEach(b => b.addEventListener('click', () => {
+      const sl = b.dataset.reforge, obj = state.equip[sl];
+      const next = (obj.plus || 0) + 1, frC = next * 4, crC = next * 75;
+      if (state.fr < frC || state.cr < crC) { showToast(`PRECISAS ${frC}FR E ${crC}CR`); return; }
+      state.fr -= frC; state.cr -= crC; obj.plus = next;
+      playSfx('levelup'); showToast(`REFORJADO PARA +${next}!`);
+      saveGame(); updateHud(); openBagDrawer();
+    }));
+    body.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.equip), obj = state.bag[idx], base = GEAR_DB[obj.id];
+      if (state.lv < base.reqLv) { showToast(`REQUER NIVEL ${base.reqLv}`); return; }
+      const prev = state.equip[base.slot];
+      state.equip[base.slot] = obj; state.bag.splice(idx, 1);
+      if (prev) state.bag.push(prev);
+      playSfx('loot'); saveGame(); updateHud(); openBagDrawer();
+    }));
+    body.querySelectorAll('[data-unequip]').forEach(b => b.addEventListener('click', () => {
+      const sl = b.dataset.unequip;
+      if (state.bag.length >= 24) { showToast('MOCHILA CHEIA'); return; }
+      state.bag.push(state.equip[sl]); state.equip[sl] = null;
+      saveGame(); updateHud(); openBagDrawer();
+    }));
+    body.querySelectorAll('[data-salvage]').forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.salvage), base = GEAR_DB[state.bag[idx].id];
+      state.fr += base.tier * 3; state.bag.splice(idx, 1);
+      playSfx('loot'); saveGame(); updateHud(); openBagDrawer();
+    }));
+    body.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.sell), base = GEAR_DB[state.bag[idx].id];
+      state.cr += Math.floor(base.price * 0.45); state.bag.splice(idx, 1);
+      playSfx('loot'); saveGame(); updateHud(); openBagDrawer();
+    }));
+  });
+}
+
+function openShopDrawer() {
+  const potsHtml = `
+    <div class="grid-2">
+      <button type="button" data-buypot="hp" class="btn btn-gold">FRASCO HP (25 CR)</button>
+      <button type="button" data-buypot="mp" class="btn btn-gold">FRASCO MP (20 CR)</button>
+    </div>`;
+  const gearHtml = Object.values(GEAR_DB).map(g => `
+    <div class="card-item rar-t${g.tier}">
+      <div class="row" style="justify-content:space-between;">
+        <b>${g.name}</b>
+        <span class="mono" style="font-size:10px;color:#8fa6c4;">T${g.tier} // LV ${g.reqLv}</span>
+      </div>
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <span class="mono" style="font-size:10px;color:#9eb5d1;">${g.atk ? `+${g.atk}ATK ` : ''}${g.def ? `+${g.def}DEF ` : ''}${g.hp ? `+${g.hp}HP ` : ''}${g.cap ? `+${g.cap}CAP` : ''}</span>
+        <button type="button" data-buygear="${g.id}" class="btn btn-sm btn-gold">${g.price} CR</button>
+      </div>
+    </div>`).join('');
+
+  openDrawer(`MERCADOR VEX // CR ${state.cr}`, potsHtml + gearHtml, body => {
+    body.querySelectorAll('[data-buypot]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.buypot, cost = k === 'hp' ? 25 : 20;
+      if (state.cr < cost) { showToast('CREDITOS INSUFICIENTES'); return; }
+      state.cr -= cost; state.pots[k]++; playSfx('loot'); saveGame(); updateHud(); openShopDrawer();
+    }));
+    body.querySelectorAll('[data-buygear]').forEach(b => b.addEventListener('click', () => {
+      const g = GEAR_DB[b.dataset.buygear];
+      if (state.cr < g.price) { showToast('CREDITOS INSUFICIENTES'); return; }
+      if (state.bag.length >= 24) { showToast('MOCHILA CHEIA'); return; }
+      state.cr -= g.price; state.bag.push({ id: g.id, plus: 0 });
+      playSfx('loot'); showToast(`COMPRADO: ${g.name}`); saveGame(); updateHud(); openShopDrawer();
+    }));
+  });
+}
+
+function openBountiesDrawer() {
+  const html = BOUNTIES_DB.map(b => {
+    const active = state.bounty.activeId === b.id;
+    const ready = active && state.bounty.progress >= b.req;
+    const locked = state.lv < b.minLv;
+    return `
+      <div class="card-item" style="border-color:${ready ? '#ffd46b' : active ? '#3ce0ff' : '#25344a'}">
+        <div class="row" style="justify-content:space-between;">
+          <b>${b.title}</b>
+          <span class="mono" style="font-size:10px;color:${ready ? '#ffd46b' : '#67ccf5'}">${active ? `${state.bounty.progress}/${b.req}` : `LV ${b.minLv}+`}</span>
+        </div>
+        <div style="font-size:11px;color:#9eb5d1;">${b.desc}</div>
+        <div class="mono" style="font-size:10px;color:#ffd46b;">+${b.xp}XP / +${b.cr}CR / +${b.fr}FR${b.nc ? ` / +${b.nc}NC` : ''}</div>
+        ${ready ? `<button type="button" data-claimb="${b.id}" class="btn btn-sm btn-gold">RECEBER RECOMPENSA</button>`
+          : !active && !locked ? `<button type="button" data-accb="${b.id}" class="btn btn-sm btn-primary">ACEITAR CONTRATO</button>` : ''}
+      </div>`;
+  }).join('');
+
+  openDrawer('CONTRATOS DE CACA (REPETIVEIS)', html, body => {
+    body.querySelectorAll('[data-accb]').forEach(b => b.addEventListener('click', () => {
+      state.bounty = { activeId: b.dataset.accb, progress: 0 };
+      saveGame(); openBountiesDrawer();
+    }));
+    body.querySelectorAll('[data-claimb]').forEach(b => b.addEventListener('click', () => {
+      const def = BOUNTIES_DB.find(x => x.id === b.dataset.claimb);
+      if (!def) return;
+      state.cr += def.cr; state.fr += def.fr; state.nc += def.nc;
+      state.bounty = { activeId: null, progress: 0 };
+      gainXp(def.xp); playSfx('levelup'); showToast(`CONTRATO CONCLUIDO!`);
+      saveGame(); updateHud(); openBountiesDrawer();
+    }));
+  });
+}
+
+function openStatsDrawer() {
+  const bar = (lbl, key, col) => {
+    const lv = state.mastery[key], pct = Math.min(100, Math.round((state.masteryXp[key] / masteryXpNeeded(lv)) * 100));
+    return `
+      <div style="display:flex;flex-direction:column;gap:3px;">
+        <div class="row mono" style="justify-content:space-between;font-size:11px;"><span>${lbl}</span><span style="color:${col}">LV ${lv} (${pct}%)</span></div>
+        <div class="bar-track" style="height:7px;"><div style="height:100%;width:${pct}%;background:${col};"></div></div>
+      </div>`;
+  };
+  openDrawer(`${state.char.name.toUpperCase()} // NIVEL ${state.lv}/${MAX_LEVEL}`, `
+    <div class="grid-2 mono">
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">ATAQUE</div><b style="font-size:15px;color:#56ccf2">${getAtk()}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">DEFESA</div><b style="font-size:15px;color:#3be08d">${getDef()}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">XP ATUAL</div><b style="font-size:12px;color:#ffd46b">${state.xp} / ${XP_TABLE[state.lv] || 'MAX'}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">ABATES / BOSS</div><b style="font-size:14px;">${state.kills} / ${state.bossKills}</b></div>
+    </div>
+    <div class="well" style="padding:9px;display:flex;flex-direction:column;gap:8px;">
+      <div class="opt-label">MAESTRIAS (SOBEM PELO USO)</div>
+      ${bar('LAMINA (MELEE)', 'melee', '#3ce0ff')}
+      ${bar('PRECISAO (DISTANCIA)', 'ranged', '#3be08d')}
+      ${bar('ARCANO (MAGIA)', 'arcane', '#c77dff')}
+      ${bar('BLINDAGEM (DEFESA)', 'defense', '#ffd46b')}
+    </div>
+  `);
+}
+
+function openSysDrawer() {
+  openDrawer('SISTEMA', `
+    <button id="btnSysEditChar" type="button" class="btn btn-primary">EDITAR APARENCIA (CORPO/CABELO)</button>
+    <button id="btnSysSound" type="button" class="btn">SOM: ${soundOn ? 'LIGADO' : 'DESLIGADO'}</button>
+    <button id="btnSysSave" type="button" class="btn">GUARDAR AGORA</button>
+    <button id="btnSysTitle" type="button" class="btn">VOLTAR AO ECRA INICIAL</button>
+    <button id="btnSysReset" type="button" class="btn btn-danger">APAGAR SAVE E RECOMECAR</button>
+  `, body => {
+    body.querySelector('#btnSysEditChar').addEventListener('click', () => { closeDrawer(); showScreen('creator'); });
+    body.querySelector('#btnSysSound').addEventListener('click', () => { soundOn = !soundOn; openSysDrawer(); });
+    body.querySelector('#btnSysSave').addEventListener('click', () => { saveGame(); showToast('PROGRESSO GUARDADO'); closeDrawer(); });
+    body.querySelector('#btnSysTitle').addEventListener('click', () => { saveGame(); closeDrawer(); showScreen('title'); });
+    body.querySelector('#btnSysReset').addEventListener('click', () => {
+      if (!confirm('Apagar todo o progresso?')) return;
+      localStorage.removeItem(SAVE_KEY); location.reload();
+    });
+  });
+}
+
+function interactNpc(npc) {
+  if (npc.role === 'console') {
+    if (!state.tutorial.done && state.tutorial.step === 0) advanceTutorial(1);
+    else showToast('CONSOLA AETHER-01 // TODOS OS SISTEMAS ONLINE');
+  } else if (npc.role === 'heal') {
+    state.hp = getMaxHp(); state.mp = getMaxMp();
+    addRing(state.x * TILE, state.y * TILE, 42, '#3be08d');
+    showToast('LYRA RESTAUROU TODO O HP E MP');
+    if (!state.tutorial.done && state.tutorial.step === 4 && state.tutorial.alphaDead) advanceTutorial(5);
+    updateHud();
+  } else if (npc.role === 'shop') openShopDrawer();
+  else if (npc.role === 'bounty') openBountiesDrawer();
+}
+
+// =========================================================================
+// 8. HUD SYNC
+// =========================================================================
+function updateHud() {
+  document.getElementById('hudName').textContent = state.char.name;
+  document.getElementById('hudLv').textContent = `LV ${state.lv}`;
+  document.getElementById('hudCr').textContent = state.cr;
+  document.getElementById('hudFr').textContent = state.fr;
+  document.getElementById('hudNc').textContent = state.nc;
+  document.getElementById('hudCapBadge').textContent = `${getUsedCap()}/${getMaxCap()}`;
+  document.getElementById('hudBagBadge').textContent = state.bag.length;
+  document.getElementById('hudHpPots').textContent = state.pots.hp;
+  document.getElementById('hudMpPots').textContent = state.pots.mp;
+
+  document.querySelectorAll('.wpn-btn').forEach(b => b.classList.toggle('active', b.dataset.weapon === state.weaponMode));
+
+  // Skill buttons unlock state
+  const unlockedAct = getUnlockedActiveSlots(state.lv);
+  [0, 1, 2].forEach(i => {
+    const btn = document.getElementById(`btnSkill${i + 1}`);
+    const lbl = document.getElementById(`sk${i + 1}Lbl`);
+    if (i >= unlockedAct) {
+      btn.classList.add('locked');
+      lbl.textContent = `LV ${ACTIVE_SLOT_LEVELS[i]}`;
+    } else {
+      btn.classList.remove('locked');
+      const m = state.modules.activeSlots[i] ? ACTIVE_MODULES[state.modules.activeSlots[i]] : null;
+      lbl.textContent = m ? m.short : 'VAZIO';
+    }
+  });
+
+  // Synergy Tags
+  const syn = getSynergies();
+  const tags = [];
+  if (syn.overclock) tags.push(`<span class="syn-tag syn-tech">SOBRETENSAO +${Math.round(syn.overclock * 100)}%</span>`);
+  if (syn.resonance) tags.push(`<span class="syn-tag syn-arc">RESSONANCIA -${Math.round(syn.resonance * 100)}%</span>`);
+  if (syn.magitek) tags.push(`<span class="syn-tag syn-mag">MAGITEK</span>`);
+  document.getElementById('hudSynergies').innerHTML = tags.join('');
+
+  // Tutorial banner
+  const tutEl = document.getElementById('tutorialCard');
+  if (state.tutorial.done) tutEl.classList.add('hidden');
+  else {
+    const st = TUTORIAL_STEPS[state.tutorial.step] || TUTORIAL_STEPS[0];
+    tutEl.classList.remove('hidden');
+    document.getElementById('tutStep').textContent = `TUTORIAL ${state.tutorial.step + 1}/5`;
+    document.getElementById('tutTitle').textContent = st.title;
+    document.getElementById('tutDesc').textContent = st.desc;
+  }
+
+  // Auto-Attack Button state
+  const atkBtn = document.getElementById('btnAutoAtk');
+  atkBtn.classList.toggle('engaged', state.autoAtk);
+  document.getElementById('autoAtkState').textContent = state.autoAtk ? 'ON' : 'AUTO';
+}
+
+function updateHudDynamic() {
+  const maxHp = getMaxHp(), maxMp = getMaxMp();
+  document.getElementById('hudHpFill').style.width = `${(state.hp / maxHp) * 100}%`;
+  document.getElementById('hudHpTxt').textContent = `${Math.ceil(state.hp)}/${maxHp}`;
+  document.getElementById('hudMpFill').style.width = `${(state.mp / maxMp) * 100}%`;
+  document.getElementById('hudMpTxt').textContent = `${Math.ceil(state.mp)}/${maxMp}`;
+  const xpReq = XP_TABLE[state.lv] || 1;
+  document.getElementById('hudXpFill').style.width = `${state.lv >= MAX_LEVEL ? 100 : Math.min(100, (state.xp / xpReq) * 100)}%`;
+
+  document.getElementById('hudZoneName').textContent = getZone(state.x, state.y).name;
+
+  // Auto-attack SVG cadence ring (circumference = 226.2)
+  const prog = state.autoAtk && targetMob ? (1 - Math.max(0, state.atkTimer / Math.max(0.1, state.atkMaxCd))) : 0;
+  document.getElementById('atkRingProg').style.strokeDashoffset = (226.2 * (1 - prog)).toFixed(1);
+
+  for (let i = 0; i < 3; i++) {
+    const cdEl = document.getElementById(`sk${i + 1}Cd`);
+    if (state.skillTimers[i] > 0) { cdEl.classList.remove('hidden'); cdEl.textContent = state.skillTimers[i].toFixed(1); }
+    else cdEl.classList.add('hidden');
+  }
+
+  const tf = document.getElementById('targetFrame');
+  if (targetMob && !targetMob.dead) {
+    tf.classList.remove('hidden');
+    document.getElementById('targetName').textContent = targetMob.def.isDummy ? 'DUMMY TREINO' : `${targetMob.isElite ? 'ELITE ' : ''}${targetMob.def.name} [${targetMob.def.lv}]`;
+    document.getElementById('targetHpFill').style.width = `${(targetMob.hp / targetMob.maxHp) * 100}%`;
+    document.getElementById('targetHpTxt').textContent = targetMob.def.isDummy ? 'TREINO' : `${targetMob.hp}/${targetMob.maxHp}`;
+  } else tf.classList.add('hidden');
+}
+
+// =========================================================================
+// 9. INPUTS (DUAL TOUCH + POINTER, NEVER BLOCKS ON ANDROID)
+// =========================================================================
+const worldCanvas = document.getElementById('worldCanvas');
+const wCtx = worldCanvas.getContext('2d');
+const mmCanvas = document.getElementById('minimapCanvas');
+const mmCtx = mmCanvas.getContext('2d');
+const portraitCanvas = document.getElementById('portraitCanvas');
+const portCtx = portraitCanvas.getContext('2d');
+
+let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.1;
+
+function renderPortrait() {
+  portCtx.clearRect(0, 0, 42, 42);
+  portCtx.fillStyle = '#0c1421'; portCtx.fillRect(0, 0, 42, 42);
+  drawModularCharacter(portCtx, state.char, 21, 43, { scale: 1.55, dir: 'down', moving: false, time: 0 });
+}
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  if (currentScreen !== 'world') return;
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === '1') { state.weaponMode = 'melee'; updateHud(); }
+  if (e.key === '2') { state.weaponMode = 'ranged'; updateHud(); }
+  if (e.key === '3') { state.weaponMode = 'arcane'; updateHud(); }
+  if (e.key === ' ') { e.preventDefault(); toggleAutoAtk(); }
+  if (e.key.toLowerCase() === 'q') usePot('hp');
+  if (e.key.toLowerCase() === 'e') usePot('mp');
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+// Dual Touch + Pointer Joystick
+const joyZone = document.getElementById('joyZone');
+const joyKnob = document.getElementById('joyKnob');
+let joyActive = false, joyPid = null, joyTid = null, joyDx = 0, joyDy = 0;
+
+function updateJoy(cx, cy) {
+  const r = joyZone.getBoundingClientRect();
+  const ox = r.left + r.width / 2, oy = r.top + r.height / 2, maxR = r.width * 0.34;
+  let dx = cx - ox, dy = cy - oy, d = Math.hypot(dx, dy);
+  if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joyDx = d > 6 ? dx / maxR : 0;
+  joyDy = d > 6 ? dy / maxR : 0;
+  if (joyDx || joyDy) state.moveTarget = null;
+}
+function resetJoy() {
+  joyActive = false; joyPid = null; joyTid = null; joyDx = 0; joyDy = 0;
+  joyKnob.style.transform = 'translate(0px, 0px)';
+}
+joyZone.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); const t = e.changedTouches[0]; if (t) { joyActive = true; joyTid = t.identifier; updateJoy(t.clientX, t.clientY); } }, { passive: false });
+window.addEventListener('touchmove', e => { if (!joyActive || joyTid === null) return; for (const t of e.changedTouches) if (t.identifier === joyTid) { updateJoy(t.clientX, t.clientY); break; } }, { passive: true });
+window.addEventListener('touchend', e => { if (joyTid === null) return; for (const t of e.changedTouches) if (t.identifier === joyTid) resetJoy(); });
+window.addEventListener('touchcancel', resetJoy);
+
+joyZone.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.stopPropagation(); joyActive = true; joyPid = e.pointerId; updateJoy(e.clientX, e.clientY); });
+window.addEventListener('pointermove', e => { if (joyActive && e.pointerId === joyPid) updateJoy(e.clientX, e.clientY); });
+window.addEventListener('pointerup', e => { if (e.pointerId === joyPid) resetJoy(); });
+window.addEventListener('pointercancel', e => { if (e.pointerId === joyPid) resetJoy(); });
+
+// Tap on Map: Interact NPC / Lock Target + Auto-Attack / Walk to Tile
+function handleWorldTap(clientX, clientY) {
+  const r = worldCanvas.getBoundingClientRect();
+  const wx = ((clientX - r.left - r.width / 2) / zoom + camX) / TILE;
+  const wy = ((clientY - r.top - r.height / 2) / zoom + camY) / TILE;
+
+  for (const npc of NPCS) {
+    if (Math.hypot(wx - npc.x, wy - npc.y) <= 1.25) {
+      if (Math.hypot(state.x - npc.x, state.y - npc.y) <= 3.0) interactNpc(npc);
+      else state.moveTarget = { x: npc.x, y: npc.y + 0.9, npc };
+      return;
+    }
+  }
+  let best = null, bestD = 1.4;
+  for (const m of mobs) {
+    if (m.dead) continue;
+    const d = Math.hypot(wx - m.x, wy - m.y);
+    if (d < bestD) { bestD = d; best = m; }
+  }
+  if (best) {
+    targetMob = best;
+    state.autoAtk = true;
+    state.moveTarget = null;
+    addRing(best.x * TILE, best.y * TILE, 24, '#ff384c');
+    updateHud();
+    return;
+  }
+  if (isWalkable(wx, wy)) {
+    state.moveTarget = { x: wx, y: wy };
+    addRing(wx * TILE, wy * TILE, 14, '#46c8f0');
+  }
+}
+worldCanvas.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; if (t) handleWorldTap(t.clientX, t.clientY); }, { passive: false });
+worldCanvas.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; handleWorldTap(e.clientX, e.clientY); });
+
+function toggleAutoAtk() {
+  if (state.autoAtk && targetMob && !targetMob.dead) {
+    state.autoAtk = false;
+  } else {
+    const m = (targetMob && !targetMob.dead) ? targetMob : findNearestMob(8.5);
+    if (m) {
+      targetMob = m;
+      state.autoAtk = true;
+      state.moveTarget = null;
+      addRing(m.x * TILE, m.y * TILE, 24, '#ff384c');
+    } else {
+      state.autoAtk = false;
+      showToast('NENHUM INIMIGO POR PERTO');
+    }
+  }
+  updateHud();
+}
+
+// Wire HUD buttons
+document.getElementById('btnAutoAtk').addEventListener('click', toggleAutoAtk);
+document.getElementById('btnClearTarget').addEventListener('click', () => { targetMob = null; state.autoAtk = false; updateHud(); });
+document.getElementById('btnHpPot').addEventListener('click', () => usePot('hp'));
+document.getElementById('btnMpPot').addEventListener('click', () => usePot('mp'));
+document.getElementById('btnSkill1').addEventListener('click', () => triggerActiveSkill(0));
+document.getElementById('btnSkill2').addEventListener('click', () => triggerActiveSkill(1));
+document.getElementById('btnSkill3').addEventListener('click', () => triggerActiveSkill(2));
+document.getElementById('btnOpenChassis').addEventListener('click', () => openChassisDrawer('active'));
+document.getElementById('btnOpenBag').addEventListener('click', openBagDrawer);
+document.getElementById('btnOpenBounties').addEventListener('click', openBountiesDrawer);
+document.getElementById('btnOpenStats').addEventListener('click', openStatsDrawer);
+document.getElementById('btnOpenSys').addEventListener('click', openSysDrawer);
+document.getElementById('btnRecall').addEventListener('click', () => {
+  state.x = 16.5; state.y = 33.0; state.moveTarget = null; targetMob = null; state.autoAtk = false;
+  addRing(state.x * TILE, state.y * TILE, 42, '#46c8f0');
+  showToast('TELETRANSPORTADO PARA O POSTO AETHER-01');
+  updateHud();
+});
+document.querySelectorAll('.wpn-btn').forEach(b => b.addEventListener('click', () => {
+  state.weaponMode = b.dataset.weapon;
+  playSfx('loot'); saveGame(); updateHud();
+}));
+
+// =========================================================================
+// 10. WORLD UPDATE & RENDER LOOP
+// =========================================================================
+let regenTimer = 0;
+
+function updateWorld(dt) {
+  if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 18);
+  if (state.atkTimer > 0) state.atkTimer = Math.max(0, state.atkTimer - dt);
+  for (let i = 0; i < 3; i++) if (state.skillTimers[i] > 0) state.skillTimers[i] = Math.max(0, state.skillTimers[i] - dt);
+  if (state.shieldTimer > 0) state.shieldTimer = Math.max(0, state.shieldTimer - dt);
+  if (state.hurtFlash > 0) state.hurtFlash = Math.max(0, state.hurtFlash - dt);
+  if (state.animTimer > 0) { state.animTimer = Math.max(0, state.animTimer - dt); if (state.animTimer <= 0) state.animState = 'idle'; }
+
+  regenTimer += dt;
+  if (regenTimer >= 1.5) {
+    regenTimer = 0;
+    const safe = isSafeZone(Math.floor(state.x), Math.floor(state.y));
+    state.hp = Math.min(getMaxHp(), state.hp + (safe ? 18 : 3));
+    state.mp = Math.min(getMaxMp(), state.mp + (safe ? 14 : 4 + Math.floor(state.mastery.arcane * 0.25)));
+  }
+
+  let mx = joyDx, my = joyDy;
+  if (!mx && !my) {
+    if (keys['w'] || keys['arrowup']) my -= 1;
+    if (keys['s'] || keys['arrowdown']) my += 1;
+    if (keys['a'] || keys['arrowleft']) mx -= 1;
+    if (keys['d'] || keys['arrowright']) mx += 1;
+    if (mx || my) { const l = Math.hypot(mx, my); mx /= l; my /= l; state.moveTarget = null; }
+  }
+
+  const speed = 4.4;
+  state.moving = false;
+  const tryMove = (dx, dy) => {
+    const r = 0.28, nx = state.x + dx, ny = state.y + dy;
+    if (isWalkable(nx - r, state.y - r) && isWalkable(nx + r, state.y + r) && isWalkable(nx - r, state.y + r) && isWalkable(nx + r, state.y - r)) state.x = nx;
+    if (isWalkable(state.x - r, ny - r) && isWalkable(state.x + r, ny + r) && isWalkable(state.x - r, ny + r) && isWalkable(state.x + r, ny - r)) state.y = ny;
+  };
+  const faceVec = (dx, dy) => { state.dir = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'down' : 'up'); };
+
+  if (mx || my) {
+    tryMove(mx * speed * dt, my * speed * dt);
+    faceVec(mx, my);
+    state.moving = true;
+  } else if (state.moveTarget) {
+    const dx = state.moveTarget.x - state.x, dy = state.moveTarget.y - state.y, dist = Math.hypot(dx, dy);
+    if (dist < 0.2) {
+      const npc = state.moveTarget.npc; state.moveTarget = null;
+      if (npc) interactNpc(npc);
+    } else {
+      const ox = state.x, oy = state.y, step = Math.min(dist, speed * dt);
+      tryMove((dx / dist) * step, (dy / dist) * step);
+      faceVec(dx, dy);
+      state.moving = true;
+      if (Math.hypot(state.x - ox, state.y - oy) < 0.004) state.moveTarget = null;
+    }
+  } else if (state.autoAtk && targetMob && !targetMob.dead) {
+    // Auto-close to weapon range when Auto-Attack is engaged!
+    const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
+    const dx = targetMob.x - state.x, dy = targetMob.y - state.y, dist = Math.hypot(dx, dy);
+    if (dist > wDef.range * 0.92) {
+      const step = Math.min(dist - wDef.range * 0.85, speed * dt);
+      if (step > 0) { tryMove((dx / dist) * step, (dy / dist) * step); faceVec(dx, dy); state.moving = true; }
+    }
+  }
+
+  state.walkPhase = state.moving ? state.walkPhase + dt * 9.5 : 0;
+
+  // Tutorial Step 0 proximity check (reach Console)
+  if (!state.tutorial.done && state.tutorial.step === 0 && Math.hypot(state.x - 16.5, state.y - 29.5) <= 2.4) {
+    advanceTutorial(1);
+  }
+
+  // Dedicated Auto-Attack Execution
+  if (targetMob && targetMob.dead) targetMob = null;
+  if (state.autoAtk && targetMob && state.atkTimer <= 0) {
+    const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
+    const dx = targetMob.x - state.x, dy = targetMob.y - state.y;
+    if (Math.hypot(dx, dy) <= wDef.range + 0.35) {
+      const syn = getSynergies();
+      state.atkMaxCd = wDef.atkCd * (1 - syn.overclock);
+      state.atkTimer = state.atkMaxCd;
+      state.animState = state.weaponMode === 'arcane' ? 'cast' : 'attack';
+      state.animDur = 0.28; state.animTimer = 0.28;
+      faceVec(dx, dy);
+      const col = (state.equip.weapon && GEAR_DB[state.equip.weapon.id]?.tint) || wDef.color;
+      if (state.weaponMode === 'melee') {
+        playSfx('hit');
+        const ang = Math.atan2(dy, dx);
+        addArc(state.x * TILE + Math.cos(ang) * 14, state.y * TILE + Math.sin(ang) * 14, ang, col, 28);
+        addBurst(targetMob.x * TILE, targetMob.y * TILE, col, 6, 0);
+        damageMob(targetMob, getAtk(), false);
+      } else {
+        playSfx('shoot');
+        projectiles.push({ fromHero: true, x: state.x, y: state.y, target: targetMob, speed: state.weaponMode === 'ranged' ? 14 : 11, color: col, dmg: getAtk(), isSkill: false });
+      }
+    }
+  }
+
+  // Autonomous Turrets
+  for (let i = turrets.length - 1; i >= 0; i--) {
+    const t = turrets[i]; t.life -= dt; t.fireTimer -= dt;
+    if (t.life <= 0) { turrets.splice(i, 1); continue; }
+    if (t.fireTimer <= 0) {
+      const tgt = mobs.find(m => !m.dead && !m.def.isDummy && Math.hypot(m.x - t.x, m.y - t.y) <= 5.8);
+      if (tgt) { t.fireTimer = 0.72; projectiles.push({ fromHero: true, x: t.x, y: t.y, target: tgt, speed: 14, color: '#3ce0ff', dmg: t.dmg, isSkill: false }); }
+      else t.fireTimer = 0.3;
+    }
+  }
+
+  // Auto-pickup loots
+  for (let i = loots.length - 1; i >= 0; i--) {
+    const l = loots[i]; l.life -= dt;
+    if (l.life <= 0) { loots.splice(i, 1); continue; }
+    if (Math.hypot(l.x - state.x, l.y - state.y) <= 1.2) {
+      playSfx('loot');
+      if (l.kind === 'pot') { state.pots[l.pot]++; addFloat(state.x * TILE, state.y * TILE - 24, `+1 ${l.pot.toUpperCase()}`, '#9ef0ff', 10); }
+      else if (state.bag.length < 24) { state.bag.push({ id: l.gearId, plus: 0 }); showToast(`LOOT: ${GEAR_DB[l.gearId].name}`); addLog(`Apanhaste [${GEAR_DB[l.gearId].name}].`, '#ffd46b'); }
+      loots.splice(i, 1); saveGame(); updateHud();
+    }
+  }
+
+  // Update Mobs
+  const heroSafe = isSafeZone(Math.floor(state.x), Math.floor(state.y));
+  for (const m of mobs) {
+    if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
+    if (m.chillTimer > 0) m.chillTimer = Math.max(0, m.chillTimer - dt);
+    m.kbX *= Math.pow(0.0005, dt); m.kbY *= Math.pow(0.0005, dt);
+    m.lungeX *= Math.pow(0.001, dt); m.lungeY *= Math.pow(0.001, dt);
+    if (m.dead) {
+      m.respawnTimer -= dt;
+      if (m.respawnTimer <= 0) { m.dead = false; m.x = m.homeX; m.y = m.homeY; m.hp = m.maxHp; m.telegraph = null; }
+      continue;
+    }
+    if (m.def.isDummy) continue;
+    if (m.atkTimer > 0) m.atkTimer -= dt;
+
+    const dHero = Math.hypot(state.x - m.x, state.y - m.y), dHome = Math.hypot(m.x - m.homeX, m.y - m.homeY);
+    const spdMult = m.chillTimer > 0 ? 0.65 : 1;
+
+    if ((m.def.isBoss || m.def.isMini) && dHero < 7.5 && !heroSafe) {
+      if (m.telegraph) {
+        m.telegraph.timer -= dt;
+        if (m.telegraph.timer <= 0) {
+          addRing(m.telegraph.x * TILE, m.telegraph.y * TILE, m.telegraph.r * TILE, '#e06bff');
+          if (Math.hypot(state.x - m.telegraph.x, state.y - m.telegraph.y) <= m.telegraph.r) damageHero(m.def.atk * 1.45);
+          m.telegraph = null;
+        }
+      } else {
+        m.bossAoeTimer -= dt;
+        if (m.bossAoeTimer <= 0) {
+          m.bossAoeTimer = 5.2;
+          m.telegraph = { x: state.x, y: state.y, r: m.def.isBoss ? 2.3 : 1.7, timer: 1.35, maxTimer: 1.35 };
+          addFloat(m.x * TILE, m.y * TILE - 34, 'ATAQUE AREA!', '#f0a6ff', 10);
+        }
+      }
+    }
+
+    if (!heroSafe && dHero <= m.def.aggro && dHome < 10) {
+      const stopD = m.def.ranged ? 3.5 : 1.1;
+      if (dHero > stopD) {
+        const nx = m.x + ((state.x - m.x) / dHero) * m.def.spd * spdMult * dt;
+        const ny = m.y + ((state.y - m.y) / dHero) * m.def.spd * spdMult * dt;
+        if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; m.movePhase += dt * 8.5; }
+      }
+      if (dHero <= (m.def.ranged ? 5.0 : 1.4) && m.atkTimer <= 0) {
+        m.atkTimer = m.def.isBoss ? 1.25 : 1.5;
+        m.lungeX = ((state.x - m.x) / (dHero || 1)) * 7; m.lungeY = ((state.y - m.y) / (dHero || 1)) * 7;
+        if (m.def.ranged) projectiles.push({ fromHero: false, x: m.x, y: m.y, target: state, speed: 8, color: m.def.acc, dmg: m.def.atk });
+        else damageHero(m.def.atk);
+      }
+    } else {
+      m.wanderTimer -= dt;
+      if (m.wanderTimer <= 0) {
+        m.wanderTimer = 2 + Math.random() * 2.5;
+        if (dHome > 3.5) { m.wanderDir = { x: (m.homeX - m.x) / dHome, y: (m.homeY - m.y) / dHome }; }
+        else if (Math.random() < 0.5) { const a = Math.random() * Math.PI * 2; m.wanderDir = { x: Math.cos(a), y: Math.sin(a) }; }
+        else m.wanderDir = { x: 0, y: 0 };
+      }
+      const nx = m.x + m.wanderDir.x * m.def.spd * 0.4 * dt, ny = m.y + m.wanderDir.y * m.def.spd * 0.4 * dt;
+      if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; if (m.wanderDir.x || m.wanderDir.y) m.movePhase += dt * 4.5; }
+    }
+  }
+
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    if (!p.target || p.target.dead) { projectiles.splice(i, 1); continue; }
+    const dx = p.target.x - p.x, dy = p.target.y - p.y, d = Math.hypot(dx, dy);
+    if (d <= 0.45) {
+      addBurst(p.target.x * TILE, p.target.y * TILE, p.color, 5, 0);
+      if (p.fromHero) damageMob(p.target, p.dmg, p.isSkill); else damageHero(p.dmg);
+      projectiles.splice(i, 1);
+    } else { p.x += (dx / d) * p.speed * dt; p.y += (dy / d) * p.speed * dt; }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) { const pt = particles[i]; pt.life -= dt; if (pt.life <= 0) { particles.splice(i, 1); continue; } pt.vy += pt.gravity * dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; }
+  for (let i = effects.length - 1; i >= 0; i--) { const ef = effects[i]; ef.life -= dt; if (ef.life <= 0) { effects.splice(i, 1); continue; } if (ef.kind === 'ring') ef.r = ef.maxR * (1 - ef.life / ef.maxLife); }
+  for (let i = floatTexts.length - 1; i >= 0; i--) { const ft = floatTexts[i]; ft.life -= dt; ft.y += ft.vy * dt; if (ft.life <= 0) floatTexts.splice(i, 1); }
+
+  camX += (state.x * TILE - camX) * Math.min(1, dt * 8.5);
+  camY += (state.y * TILE - camY) * Math.min(1, dt * 8.5);
+  updateHudDynamic();
+}
+
+function renderWorld(now) {
+  const rect = worldCanvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(rect.width)), h = Math.max(1, Math.floor(rect.height));
+  if (worldCanvas.width !== w * dpr || worldCanvas.height !== h * dpr) { worldCanvas.width = w * dpr; worldCanvas.height = h * dpr; }
+  wCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  wCtx.fillStyle = '#070a10'; wCtx.fillRect(0, 0, w, h);
+  const sx = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 2 : 0;
+  const sy = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 2 : 0;
+
+  wCtx.save();
+  wCtx.translate(w / 2 + sx, h / 2 + sy);
+  wCtx.scale(zoom, zoom);
+  wCtx.translate(-camX, -camY);
+
+  const pulse = 0.5 + 0.5 * Math.sin(now * 0.004);
+  const props = renderTilesAndCollectProps(wCtx, camX, camY, w, h, zoom, now);
+
+  // Tutorial Guide Arrow on Ground
+  const tutPos = getTutorialGuideTarget();
+  if (tutPos) {
+    const ang = Math.atan2(tutPos.y - state.y, tutPos.x - state.x);
+    const gx = state.x * TILE + Math.cos(ang) * 34, gy = state.y * TILE + Math.sin(ang) * 34;
+    wCtx.save(); wCtx.translate(gx, gy); wCtx.rotate(ang);
+    wCtx.fillStyle = '#46c8f0';
+    wCtx.beginPath(); wCtx.moveTo(8, 0); wCtx.lineTo(-5, -6); wCtx.lineTo(-5, 6); wCtx.closePath(); wCtx.fill();
+    wCtx.restore();
+  }
+
+  // Loots
+  for (const l of loots) {
+    const lx = l.x * TILE, ly = l.y * TILE + Math.sin(now * 0.007 + l.id) * 2;
+    wCtx.fillStyle = l.kind === 'gear' ? '#ffd46b' : '#56ccf2';
+    wCtx.strokeStyle = '#070a10'; wCtx.lineWidth = 1.5;
+    wCtx.fillRect(lx - 6, ly - 6, 12, 12); wCtx.strokeRect(lx - 6, ly - 6, 12, 12);
+  }
+
+  // Depth-sorted entities
+  const items = props.map(p => ({ y: p.ty + 0.6, kind: 'prop', obj: p }));
+  for (const n of NPCS) items.push({ y: n.y, kind: 'npc', obj: n });
+  for (const t of turrets) items.push({ y: t.y, kind: 'turret', obj: t });
+  for (const m of mobs) if (!m.dead) items.push({ y: m.y, kind: 'mob', obj: m });
+  items.push({ y: state.y, kind: 'hero' });
+  items.sort((a, b) => a.y - b.y);
+
+  for (const it of items) {
+    if (it.kind === 'prop') drawWorldProp(wCtx, it.obj, pulse);
+    else if (it.kind === 'npc') drawNpc(wCtx, it.obj, now);
+    else if (it.kind === 'turret') {
+      const tx = it.obj.x * TILE, ty = it.obj.y * TILE;
+      wCtx.fillStyle = '#3ce0ff'; wCtx.strokeStyle = '#070a10'; wCtx.lineWidth = 1.6;
+      wCtx.beginPath(); wCtx.arc(tx, ty - 4, 9, 0, Math.PI * 2); wCtx.fill(); wCtx.stroke();
+    } else if (it.kind === 'mob') drawEnemy(wCtx, it.obj, targetMob === it.obj, now);
+    else {
+      drawModularCharacter(wCtx, state.char, state.x * TILE, state.y * TILE, {
+        scale: 1.05, dir: state.dir, moving: state.moving, walkPhase: state.walkPhase, time: now,
+        weaponMode: state.weaponMode, equipWeaponId: state.equip.weapon?.id,
+        animState: state.animState, animProg: state.animDur ? 1 - state.animTimer / state.animDur : 0,
+        synergy: getSynergies(), shieldOn: state.shieldTimer > 0, hurtFlash: state.hurtFlash > 0
+      });
+      wCtx.font = '700 10px "Segoe UI", sans-serif'; wCtx.textAlign = 'center';
+      wCtx.fillStyle = 'rgba(0,0,0,0.8)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 31);
+      wCtx.fillStyle = '#eef7ff'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 32);
+    }
+  }
+
+  for (const p of projectiles) {
+    wCtx.fillStyle = '#070a10'; wCtx.beginPath(); wCtx.arc(p.x * TILE, p.y * TILE, 5, 0, Math.PI * 2); wCtx.fill();
+    wCtx.fillStyle = p.color; wCtx.beginPath(); wCtx.arc(p.x * TILE, p.y * TILE, 3.5, 0, Math.PI * 2); wCtx.fill();
+  }
+  for (const ef of effects) {
+    wCtx.globalAlpha = Math.max(0, ef.life / ef.maxLife);
+    if (ef.kind === 'ring') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 2; wCtx.beginPath(); wCtx.arc(ef.x, ef.y, ef.r, 0, Math.PI * 2); wCtx.stroke(); }
+    else if (ef.kind === 'arc') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 4; wCtx.beginPath(); wCtx.arc(ef.x, ef.y, ef.radius, ef.angle - 0.9, ef.angle + 0.9); wCtx.stroke(); }
+    else if (ef.kind === 'bolt') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 2.5; wCtx.beginPath(); wCtx.moveTo(ef.x1, ef.y1); wCtx.lineTo((ef.x1 + ef.x2) / 2 + (Math.random() - 0.5) * 14, (ef.y1 + ef.y2) / 2 + (Math.random() - 0.5) * 14); wCtx.lineTo(ef.x2, ef.y2); wCtx.stroke(); }
+  }
+  for (const pt of particles) { wCtx.globalAlpha = Math.max(0, pt.life / pt.maxLife); wCtx.fillStyle = pt.color; wCtx.fillRect(pt.x, pt.y, pt.size, pt.size); }
+  for (const ft of floatTexts) {
+    wCtx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+    wCtx.font = `700 ${ft.size}px "Courier New", monospace`; wCtx.textAlign = 'center';
+    wCtx.fillStyle = '#05070b'; wCtx.fillText(ft.text, ft.x + 1, ft.y + 1);
+    wCtx.fillStyle = ft.color; wCtx.fillText(ft.text, ft.x, ft.y);
+  }
+  wCtx.globalAlpha = 1;
+  wCtx.restore();
+
+  renderMinimap(mmCtx, mmCanvas, state, mobs);
+}
+
+// =========================================================================
+// 11. TITLE SCREEN & MODULAR CREATOR CONTROLLER
+// =========================================================================
+const titleCanvas = document.getElementById('titleCanvas');
+const tCtx = titleCanvas.getContext('2d');
+const stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random() * 0.72, s: 1 + Math.random() * 2, ph: Math.random() * 6 }));
+function renderTitle(now) {
+  const r = titleCanvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
+  if (titleCanvas.width !== w * dpr || titleCanvas.height !== h * dpr) { titleCanvas.width = w * dpr; titleCanvas.height = h * dpr; }
+  tCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sky = tCtx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#060a14'); sky.addColorStop(0.55, '#0d182b'); sky.addColorStop(1, '#151226');
+  tCtx.fillStyle = sky; tCtx.fillRect(0, 0, w, h);
+  for (const st of stars) { tCtx.fillStyle = `rgba(210,232,255,${0.3 + 0.7 * Math.abs(Math.sin(now * 0.0012 + st.ph))})`; tCtx.fillRect(st.x * w, st.y * h, st.s, st.s); }
+  tCtx.strokeStyle = 'rgba(70,200,240,0.22)'; tCtx.lineWidth = 2;
+  tCtx.beginPath(); tCtx.ellipse(w * 0.5, h * 0.52, w * 0.48, h * 0.26, -0.14, Math.PI * 1.05, Math.PI * 1.95); tCtx.stroke();
+}
+
+const previewCanvas = document.getElementById('previewCanvas');
+const pCtx = previewCanvas.getContext('2d');
+const DIRS = ['down', 'right', 'up', 'left'];
+const DIR_LBL = { down: 'FRENTE', right: 'DIREITA', up: 'COSTAS', left: 'ESQUERDA' };
+let prevDir = 0, prevWalk = true, prevPhase = 0;
+
+function renderPreview(dt, now) {
+  const r = previewCanvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
+  if (previewCanvas.width !== w * dpr || previewCanvas.height !== h * dpr) { previewCanvas.width = w * dpr; previewCanvas.height = h * dpr; }
+  pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bg = pCtx.createRadialGradient(w * 0.5, h * 0.52, 8, w * 0.5, h * 0.52, Math.max(w, h) * 0.7);
+  bg.addColorStop(0, '#16253b'); bg.addColorStop(1, '#080c13');
+  pCtx.fillStyle = bg; pCtx.fillRect(0, 0, w, h);
+  if (prevWalk) prevPhase += dt * 7.5; else prevPhase = 0;
+  drawModularCharacter(pCtx, state.char, w * 0.5, h * 0.62, { scale: Math.min(2.9, Math.max(1.8, h / 66)), dir: DIRS[prevDir], moving: prevWalk, walkPhase: prevPhase, time: now, weaponMode: 'melee' });
+}
+
+function buildCreatorUI() {
+  const sw = (id, list, fn, cur, cb) => {
+    const el = document.getElementById(id); el.innerHTML = '';
+    list.forEach((item, i) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'swatch' + (i === cur ? ' selected' : ''); b.style.background = fn(item);
+      b.addEventListener('click', () => { cb(i); refreshCreator(); }); el.appendChild(b);
+    });
+  };
+  sw('swatchSkin', SKIN_TONES, x => x.base, state.char.skin, i => { state.char.skin = i; });
+  sw('swatchEyes', EYE_COLORS, x => x, state.char.eye, i => { state.char.eye = i; });
+  sw('swatchHair', HAIR_COLORS, x => x.base, state.char.hairColor, i => { state.char.hairColor = i; });
+  sw('swatchSuit', SUIT_COLORS, x => x.base, state.char.suitColor, i => { state.char.suitColor = i; });
+  sw('swatchEnergy', ENERGY_COLORS, x => x, state.char.energy, i => { state.char.energy = i; });
+
+  const hg = document.getElementById('hairStyleGrid'); hg.innerHTML = '';
+  HAIR_STYLES.forEach(hs => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm' + (state.char.hairStyle === hs.id ? ' btn-active' : '');
+    b.textContent = hs.label; b.addEventListener('click', () => { state.char.hairStyle = hs.id; refreshCreator(); }); hg.appendChild(b);
+  });
+  const sg = document.getElementById('suitStyleGrid'); sg.innerHTML = '';
+  SUIT_STYLES.forEach(ss => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm' + (state.char.suitStyle === ss.id ? ' btn-active' : '');
+    b.textContent = ss.label; b.addEventListener('click', () => { state.char.suitStyle = ss.id; refreshCreator(); }); sg.appendChild(b);
+  });
+}
+
+function refreshCreator() {
+  document.querySelectorAll('.opt-body').forEach(b => b.classList.toggle('btn-active', b.dataset.body === state.char.body));
+  document.getElementById('previewBodyTag').textContent = state.char.body === 'female' ? 'FEMININO' : 'MASCULINO';
+  document.getElementById('previewDirLabel').textContent = DIR_LBL[DIRS[prevDir]];
+  document.getElementById('charNameInput').value = state.char.name;
+  buildCreatorUI();
+}
+
+document.querySelectorAll('.opt-body').forEach(b => b.addEventListener('click', () => { state.char.body = b.dataset.body; refreshCreator(); }));
+document.querySelectorAll('.ctab').forEach(b => b.addEventListener('click', () => {
+  const t = b.dataset.tab;
+  document.querySelectorAll('.ctab').forEach(x => x.classList.toggle('btn-active', x.dataset.tab === t));
+  document.getElementById('tabBody').classList.toggle('hidden', t !== 'body');
+  document.getElementById('tabHair').classList.toggle('hidden', t !== 'hair');
+  document.getElementById('tabSuit').classList.toggle('hidden', t !== 'suit');
+}));
+document.getElementById('btnRotLeft').addEventListener('click', () => { prevDir = (prevDir + 3) % 4; refreshCreator(); });
+document.getElementById('btnRotRight').addEventListener('click', () => { prevDir = (prevDir + 1) % 4; refreshCreator(); });
+document.getElementById('btnToggleWalk').addEventListener('click', e => { prevWalk = !prevWalk; e.currentTarget.textContent = prevWalk ? 'ANDAR: ON' : 'PARADO'; e.currentTarget.classList.toggle('btn-active', prevWalk); });
+document.getElementById('charNameInput').addEventListener('input', e => { state.char.name = e.target.value; });
+document.getElementById('btnRandomize').addEventListener('click', () => {
+  state.char.body = Math.random() < 0.5 ? 'male' : 'female';
+  state.char.skin = Math.floor(Math.random() * SKIN_TONES.length);
+  state.char.eye = Math.floor(Math.random() * EYE_COLORS.length);
+  state.char.hairStyle = HAIR_STYLES[Math.floor(Math.random() * HAIR_STYLES.length)].id;
+  state.char.hairColor = Math.floor(Math.random() * HAIR_COLORS.length);
+  state.char.suitStyle = SUIT_STYLES[Math.floor(Math.random() * SUIT_STYLES.length)].id;
+  state.char.suitColor = Math.floor(Math.random() * SUIT_COLORS.length);
+  state.char.energy = Math.floor(Math.random() * ENERGY_COLORS.length);
+  refreshCreator();
+});
+
+// Router
+function showScreen(name) {
+  currentScreen = name;
+  document.getElementById('titleScreen').classList.toggle('hidden', name !== 'title');
+  document.getElementById('creatorScreen').classList.toggle('hidden', name !== 'creator');
+  document.getElementById('worldScreen').classList.toggle('hidden', name !== 'world');
+  if (name === 'title') {
+    const has = loadGame();
+    document.getElementById('btnContinue').classList.toggle('hidden', !has);
+    const pill = document.getElementById('savedSummary');
+    if (has) { pill.classList.remove('hidden'); pill.textContent = `GUARDADO: ${state.char.name.toUpperCase()} // LV ${state.lv} (${state.char.body === 'female' ? 'FEMININO' : 'MASCULINO'})`; }
+    else pill.classList.add('hidden');
+  } else if (name === 'creator') refreshCreator();
+  else if (name === 'world') { renderPortrait(); updateHud(); }
+}
+
+document.getElementById('btnNewChar').addEventListener('click', () => { state = createFreshState(); showScreen('creator'); });
+document.getElementById('btnContinue').addEventListener('click', () => { loadGame(); camX = state.x * TILE; camY = state.y * TILE; showScreen('world'); });
+document.getElementById('btnBackTitle').addEventListener('click', () => showScreen('title'));
+document.getElementById('btnEnterWorld').addEventListener('click', () => {
+  state.char.name = (document.getElementById('charNameInput').value || '').trim() || 'Kaelen';
+  saveGame(); camX = state.x * TILE; camY = state.y * TILE; showScreen('world');
+  addLog(`Bem-vindo a Aetherion, ${state.char.name}!`, '#46c8f0');
+});
+
+buildWorldMap();
+populateWorld();
+showScreen('title');
+setInterval(() => { if (currentScreen === 'world') saveGame(); }, 15000);
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  if (currentScreen === 'title') renderTitle(now);
+  else if (currentScreen === 'creator') renderPreview(dt, now);
+  else if (currentScreen === 'world') { updateWorld(dt); renderWorld(now); }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
