@@ -1,33 +1,33 @@
 import {
-  SAVE_KEY, MAX_LEVEL, XP_TABLE, ACTIVE_SLOT_LEVELS, PASSIVE_SOCKET_LEVELS,
+  SAVE_KEY, LEGACY_SAVE_KEY, MAX_LEVEL, XP_TABLE, ACTIVE_SLOT_LEVELS, PASSIVE_SOCKET_LEVELS,
   getUnlockedActiveSlots, getUnlockedPassiveSockets, getBaseCap, getMaxModuleMk, masteryXpNeeded,
-  SKIN_TONES, EYE_COLORS, HAIR_STYLES, HAIR_COLORS, SUIT_STYLES, SUIT_COLORS, ENERGY_COLORS,
+  SKIN_TONES, SUIT_COLORS, ENERGY_COLORS,
   WEAPONS, ACTIVE_MODULES, PASSIVE_MODULES, GEAR_DB, gearStats, MOB_TYPES, TUTORIAL_STEPS, BOUNTIES_DB, NPCS
 } from './data.js';
-import { drawModularCharacter, drawEnemy, drawNpc } from './character.js';
+import { drawModularCharacter, drawHeroPortrait, drawEnemy, drawNpc } from './character.js';
 import { TILE, buildWorldMap, isWalkable, isSafeZone, getZone, renderTilesAndCollectProps, drawWorldProp, renderMinimap } from './world.js';
-import { ICONS } from './icons.js';
+import { preloadSprites, SPRITES, ICON_URLS } from './sprites.js';
+import { getLang, setLang, loc, t } from './i18n.js';
 
 // =========================================================================
-// 1. STATE & PERSISTENCE
+// 1. STATE & PERSISTENCE (WITH AUTOMATIC MIGRATION FROM EARLIER ALPHA)
 // =========================================================================
 function createFreshState(charOverride = null) {
   const char = Object.assign({
-    name: 'Kaelen', body: 'male', skin: 1, eye: 0,
-    hairStyle: 'short', hairColor: 0, suitStyle: 'explorer', suitColor: 0, energy: 0
+    name: 'Aldric', body: 'male', skin: 1, suitColor: 0, energy: 0
   }, charOverride || {});
 
   return {
     char,
     x: 16.5, y: 34.0, dir: 'up', moving: false, walkPhase: 0, moveTarget: null,
     lv: 1, xp: 0, hp: 130, mp: 60,
-    cr: 80, fr: 4, nc: 0, // Creditos, Fragmentos, Nucleos Raros
+    cr: 80, fr: 4, nc: 0, // Cunhos, Lascas de Icor, Selos de Nucleo
     pots: { hp: 5, mp: 5 },
     weaponMode: 'melee',
     mastery: { melee: 1, ranged: 1, arcane: 1, defense: 1 },
     masteryXp: { melee: 0, ranged: 0, arcane: 0, defense: 0 },
-    equip: { weapon: null, armor: null, core: null, relic: null }, // { id, plus }
-    bag: [], // array of { id, plus }
+    equip: { weapon: null, armor: null, core: null, relic: null },
+    bag: [],
     modules: {
       ownedActive: ['sk_plasma', 'sk_triple', 'sk_nova'],
       ownedPassive: [],
@@ -50,6 +50,8 @@ let state = createFreshState();
 let targetMob = null;
 let mobs = [], loots = [], projectiles = [], turrets = [], particles = [], effects = [], floatTexts = [];
 let nextId = 1, screenShake = 0, currentScreen = 'title';
+let tutExpanded = false;
+let logOpen = false;
 
 function saveGame() {
   try {
@@ -66,11 +68,14 @@ function saveGame() {
 
 function loadGame() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
     if (!raw) return false;
     const d = JSON.parse(raw);
     const fresh = createFreshState(d.char);
     state = Object.assign(fresh, d);
+    state.char.skin = Math.min(SKIN_TONES.length - 1, Math.max(0, state.char.skin ?? 1));
+    state.char.suitColor = Math.min(SUIT_COLORS.length - 1, Math.max(0, state.char.suitColor ?? 0));
+    state.char.energy = Math.min(ENERGY_COLORS.length - 1, Math.max(0, state.char.energy ?? 0));
     state.pots = Object.assign(fresh.pots, d.pots);
     state.mastery = Object.assign(fresh.mastery, d.mastery);
     state.masteryXp = Object.assign(fresh.masteryXp, d.masteryXp);
@@ -111,11 +116,11 @@ function getSynergies() {
   };
 }
 function getMaxHp() {
-  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).hp, 0);
+  const g = ['weapon', 'armor', 'core', 'relic'].reduce((a, k) => a + gearStats(state.equip[k]).hp, 0);
   return 100 + state.lv * 26 + state.mastery.defense * 8 + g;
 }
 function getMaxMp() {
-  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).mp, 0);
+  const g = ['weapon', 'armor', 'core', 'relic'].reduce((a, k) => a + gearStats(state.equip[k]).mp, 0);
   const syn = getSynergies();
   const base = 50 + state.lv * 10 + state.mastery.arcane * 5 + g;
   return Math.round(base * (syn.resonance ? 1.15 : 1));
@@ -123,17 +128,17 @@ function getMaxMp() {
 function getAtk() {
   const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
   const mast = state.mastery[wDef.mastery] || 1;
-  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).atk, 0);
+  const g = ['weapon', 'armor', 'core', 'relic'].reduce((a, k) => a + gearStats(state.equip[k]).atk, 0);
   const cryo = getPassiveRank('p_cryo') ? (5 + getPassiveRank('p_cryo') * 4) : 0;
   return 10 + state.lv * 3 + Math.round(mast * 3.4) + g + cryo;
 }
 function getDef() {
-  const g = ['weapon','armor','core','relic'].reduce((a, k) => a + gearStats(state.equip[k]).def, 0);
+  const g = ['weapon', 'armor', 'core', 'relic'].reduce((a, k) => a + gearStats(state.equip[k]).def, 0);
   return 3 + state.lv * 2 + Math.round(state.mastery.defense * 2.2) + g + (state.shieldTimer > 0 ? 16 : 0);
 }
 
 // =========================================================================
-// 3. FEEDBACK, VFX, AUDIO & LOG
+// 3. FEEDBACK, VFX, AUDIO & EXPANDABLE COMBAT LOG
 // =========================================================================
 let audioCtx = null, soundOn = true;
 function playSfx(type) {
@@ -144,11 +149,11 @@ function playSfx(type) {
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
     osc.connect(gain); gain.connect(audioCtx.destination);
-    if (type === 'hit') { osc.type = 'square'; osc.frequency.setValueAtTime(185, now); osc.frequency.exponentialRampToValueAtTime(65, now + 0.08); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); osc.start(now); osc.stop(now + 0.08); }
-    else if (type === 'shoot') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(540, now); osc.frequency.exponentialRampToValueAtTime(175, now + 0.09); gain.gain.setValueAtTime(0.04, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09); osc.start(now); osc.stop(now + 0.09); }
-    else if (type === 'skill') { osc.type = 'square'; osc.frequency.setValueAtTime(290, now); osc.frequency.exponentialRampToValueAtTime(760, now + 0.16); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18); osc.start(now); osc.stop(now + 0.18); }
-    else if (type === 'levelup') { osc.type = 'triangle'; osc.frequency.setValueAtTime(440, now); osc.frequency.setValueAtTime(554, now + 0.08); osc.frequency.setValueAtTime(659, now + 0.16); osc.frequency.setValueAtTime(880, now + 0.24); gain.gain.setValueAtTime(0.09, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4); osc.start(now); osc.stop(now + 0.4); }
-    else if (type === 'loot') { osc.type = 'sine'; osc.frequency.setValueAtTime(520, now); osc.frequency.setValueAtTime(760, now + 0.05); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14); osc.start(now); osc.stop(now + 0.14); }
+    if (type === 'hit') { osc.type = 'square'; osc.frequency.setValueAtTime(165, now); osc.frequency.exponentialRampToValueAtTime(58, now + 0.08); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); osc.start(now); osc.stop(now + 0.08); }
+    else if (type === 'shoot') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(490, now); osc.frequency.exponentialRampToValueAtTime(165, now + 0.09); gain.gain.setValueAtTime(0.04, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09); osc.start(now); osc.stop(now + 0.09); }
+    else if (type === 'skill') { osc.type = 'square'; osc.frequency.setValueAtTime(260, now); osc.frequency.exponentialRampToValueAtTime(680, now + 0.16); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18); osc.start(now); osc.stop(now + 0.18); }
+    else if (type === 'levelup') { osc.type = 'triangle'; osc.frequency.setValueAtTime(392, now); osc.frequency.setValueAtTime(494, now + 0.08); osc.frequency.setValueAtTime(587, now + 0.16); osc.frequency.setValueAtTime(784, now + 0.24); gain.gain.setValueAtTime(0.09, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4); osc.start(now); osc.stop(now + 0.4); }
+    else if (type === 'loot') { osc.type = 'sine'; osc.frequency.setValueAtTime(480, now); osc.frequency.setValueAtTime(710, now + 0.05); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14); osc.start(now); osc.stop(now + 0.14); }
   } catch (_) {}
 }
 
@@ -162,11 +167,21 @@ function showToast(msg) {
 }
 
 const logs = [];
-function addLog(msg, col = '#9eb5d1') {
-  logs.push({ msg, col });
-  if (logs.length > 4) logs.shift();
-  document.getElementById('logFeed').innerHTML = logs
+function renderLogFeed() {
+  const feed = document.getElementById('logFeed');
+  if (!logs.length) {
+    feed.innerHTML = `<div class="log-line" style="color:#8f806d">${t('logEmpty')}</div>`;
+    return;
+  }
+  feed.innerHTML = logs
     .map(l => `<div class="log-line" style="border-left-color:${l.col};color:${l.col}">${l.msg}</div>`).join('');
+  feed.scrollTop = feed.scrollHeight;
+}
+function addLog(msg, col = '#dfd4c0') {
+  logs.push({ msg, col });
+  if (logs.length > 14) logs.shift();
+  renderLogFeed();
+  if (!logOpen) document.getElementById('logUnreadDot').classList.remove('hidden');
 }
 
 function addFloat(x, y, text, color = '#fff', size = 12) {
@@ -175,8 +190,8 @@ function addFloat(x, y, text, color = '#fff', size = 12) {
 function addRing(x, y, maxR, color) {
   effects.push({ kind: 'ring', x, y, r: 4, maxR, color, life: 0.3, maxLife: 0.3 });
 }
-function addArc(x, y, angle, color, radius = 26) {
-  effects.push({ kind: 'arc', x, y, angle, color, radius, life: 0.2, maxLife: 0.2 });
+function addArc(x, y, angle, color, radius = 28) {
+  effects.push({ kind: 'arc', x, y, angle, color, radius, life: 0.22, maxLife: 0.22 });
 }
 function addBolt(x1, y1, x2, y2, color) {
   effects.push({ kind: 'bolt', x1, y1, x2, y2, color, life: 0.18, maxLife: 0.18 });
@@ -199,6 +214,7 @@ function spawnMob(typeKey, x, y, forceNormal = false) {
     id: nextId++, typeKey, def, isElite,
     homeX: x, homeY: y, x, y,
     hp: maxHp, maxHp,
+    facingLeft: Math.random() < 0.5,
     atkTimer: Math.random() * 1.2, bossAoeTimer: 5.0, telegraph: null,
     wanderTimer: Math.random() * 3, wanderDir: { x: 0, y: 0 },
     dead: false, respawnTimer: 0, hitFlash: 0, chillTimer: 0,
@@ -208,8 +224,8 @@ function spawnMob(typeKey, x, y, forceNormal = false) {
 
 function populateWorld() {
   mobs = [];
-  // Training Dummies inside Posto Aether-01
-  spawnMob('dummy', 21.0, 29.5, true);
+  // Training Dummies inside Boiler Keep (Burgo da Caldeira)
+  spawnMob('dummy', 21.0, 29.0, true);
   spawnMob('dummy', 21.0, 34.5, true);
 
   const pack = (type, n, x1, y1, x2, y2) => {
@@ -224,33 +240,33 @@ function populateWorld() {
     }
   };
 
-  // Zone 2: Clareira de Cristal (Lv 1-5)
+  // Zone 2: Girder Woods (Lv 1-5)
   pack('slime', 14, 4, 14, 24, 24);
   pack('slime', 8, 3, 27, 8, 42);
   pack('drone', 10, 4, 4, 24, 18);
-  spawnMob('drone_alpha', 16.5, 11.5, true); // Tutorial Step 5 Elite!
+  spawnMob('drone_alpha', 16.5, 11.5, true); // Tutorial Step 5 Mini-Boss!
   pack('stalker', 9, 4, 40, 24, 56);
   spawnMob('boss_lv5', 11.5, 52.5, true);
 
-  // Zone 3: Ruinas Exteriores (Lv 6-10)
+  // Zone 3: Hull Trenches (Lv 6-10)
   pack('wolf', 10, 28, 10, 45, 28);
   pack('sentinel', 10, 28, 22, 46, 42);
   pack('technomage', 9, 32, 6, 46, 24);
   spawnMob('boss_lv10', 38.5, 12.5, true);
 
-  // Zone 4: Ruinas Profundas (Lv 11-15)
+  // Zone 4: Turbine Crypt (Lv 11-15)
   pack('automaton', 11, 50, 8, 74, 30);
   pack('golem', 10, 50, 24, 74, 43);
   spawnMob('boss_lv15', 66.5, 18.5, true);
 
-  // Zone 5: Fenda do Vazio (Lv 16-19)
+  // Zone 5: Core Rift (Lv 16-19)
   pack('wraith', 10, 46, 48, 74, 60);
   pack('guard', 8, 52, 49, 75, 60);
   spawnMob('boss_lv19', 66.0, 56.0, true);
 }
 
 // =========================================================================
-// 5. TUTORIAL ENGINE (5 INTEGRATED PLAYABLE STEPS LV 1 -> LV 3)
+// 5. TUTORIAL ENGINE (5 PLAYABLE STEPS LV 1 -> LV 3)
 // =========================================================================
 function advanceTutorial(toStep) {
   if (state.tutorial.done || state.tutorial.step >= toStep) return;
@@ -258,34 +274,34 @@ function advanceTutorial(toStep) {
 
   if (toStep === 1) {
     gainXp(30);
-    showToast('TUTORIAL 1/5 COMPLETO // +30 XP');
-    addLog('Passo 2: Testa o Auto-Attack no Dummy de Treino.', '#56ccf2');
+    showToast(t('tut1Toast'));
+    addLog(t('tut1Log'), '#75e0cf');
   } else if (toStep === 2) {
     gainXp(50);
     if (!state.equip.weapon) state.equip.weapon = { id: 'w_t1', plus: 0 };
-    showToast('TUTORIAL 2/5 // LAMINA SUCATA T1 EQUIPADA!');
-    addLog('Passo 3: Sai a Norte/Oeste e derrota 4 Slimes Quanticos.', '#56ccf2');
+    showToast(t('tut2Toast'));
+    addLog(t('tut2Log'), '#75e0cf');
   } else if (toStep === 3) {
     if (!state.modules.ownedPassive.includes('p_ricochet')) {
       state.modules.ownedPassive.push('p_ricochet');
       state.modules.ranks.p_ricochet = 1;
     }
     if (state.lv < 2) gainXp(Math.max(1, XP_TABLE[1] - state.xp));
-    showToast('TUTORIAL 3/5 // CHIP RICOCHETE OBTIDO!');
-    addLog('Passo 4: Abre CHASSI e encaixa o Chip Ricochete.', '#56ccf2');
+    showToast(t('tut3Toast'));
+    addLog(t('tut3Log'), '#75e0cf');
   } else if (toStep === 4) {
     if (!state.modules.ownedPassive.includes('p_vamp')) {
       state.modules.ownedPassive.push('p_vamp');
       state.modules.ranks.p_vamp = 1;
     }
-    showToast('TUTORIAL 4/5 // RUNA SANGUESSUGA DESBLOQUEADA!');
-    addLog('Passo 5: Derrota o Drone Alfa (Lv 3) a Norte e cura na Lyra.', '#56ccf2');
+    showToast(t('tut4Toast'));
+    addLog(t('tut4Log'), '#75e0cf');
   } else if (toStep >= 5) {
     state.tutorial.done = true;
     if (state.lv < 3) gainXp(Math.max(1, XP_TABLE[2] - state.xp));
     state.cr += 100; state.fr += 6;
-    showToast('TUTORIAL CONCLUIDO // BEM-VINDO AO GRIND LV 1-19!');
-    addLog('Tutorial completo! Fala com Kael para Contratos de Caca.', '#ffd46b');
+    showToast(t('tut5Toast'));
+    addLog(t('tut5Log'), '#f2c972');
   }
   saveGame();
   updateHud();
@@ -295,7 +311,7 @@ function getTutorialGuideTarget() {
   if (state.tutorial.done) return null;
   const s = state.tutorial.step;
   if (s === 0) return { x: 16.5, y: 29.5 };
-  if (s === 1) return { x: 21.0, y: 29.5 };
+  if (s === 1) return { x: 21.0, y: 29.0 };
   if (s === 2) return { x: 16.5, y: 22.0 };
   if (s === 4) {
     if (!state.tutorial.alphaDead) return { x: 16.5, y: 11.5 };
@@ -313,9 +329,9 @@ function gainMastery(key, amt) {
   if (state.masteryXp[key] >= need) {
     state.masteryXp[key] -= need;
     state.mastery[key]++;
-    const names = { melee: 'LAMINA', ranged: 'PRECISAO', arcane: 'ARCANO', defense: 'BLINDAGEM' };
-    addFloat(state.x * TILE, state.y * TILE - 32, `${names[key]} ${state.mastery[key]}!`, '#56ccf2', 12);
-    addLog(`Maestria ${names[key]} subiu para ${state.mastery[key]}.`, '#56ccf2');
+    const names = { melee: t('mMelee'), ranged: t('mRanged'), arcane: t('mArcane'), defense: t('mDefense') };
+    addFloat(state.x * TILE, state.y * TILE - 38, `${names[key]} ${state.mastery[key]}!`, '#6ce3d0', 12);
+    addLog(t('masteryUpLog', { name: names[key], rank: state.mastery[key] }), '#6ce3d0');
     playSfx('levelup');
     saveGame();
   }
@@ -331,14 +347,14 @@ function gainXp(amount) {
     state.lv++;
     state.hp = getMaxHp();
     state.mp = getMaxMp();
-    addFloat(state.x * TILE, state.y * TILE - 38, `LEVEL UP! LV ${state.lv}`, '#ffd46b', 14);
-    addRing(state.x * TILE, state.y * TILE, 56, '#ffd46b');
-    addBurst(state.x * TILE, state.y * TILE, '#ffd46b', 16, 40);
+    addFloat(state.x * TILE, state.y * TILE - 44, `LEVEL UP! LV ${state.lv}`, '#f2c972', 14);
+    addRing(state.x * TILE, state.y * TILE, 58, '#f2c972');
+    addBurst(state.x * TILE, state.y * TILE, '#f2c972', 16, 40);
     playSfx('levelup');
-    showToast(`NIVEL ${state.lv} // CAP BASE ${getBaseCap(state.lv)}`);
-    addLog(`Subiste para Nivel ${state.lv}!`, '#ffd46b');
-    if (ACTIVE_SLOT_LEVELS.includes(state.lv)) addLog(`NOVO SLOT DE SKILL ATIVA DESBLOQUEADO!`, '#3ce0ff');
-    if (PASSIVE_SOCKET_LEVELS.includes(state.lv)) addLog(`NOVO SOCKET PASSIVO NO EXO-CHASSI!`, '#c77dff');
+    showToast(t('levelUpToast', { lv: state.lv, cap: getBaseCap(state.lv) }));
+    addLog(t('levelUpLog', { lv: state.lv }), '#f2c972');
+    if (ACTIVE_SLOT_LEVELS.includes(state.lv)) addLog(t('newActLog'), '#f0a835');
+    if (PASSIVE_SOCKET_LEVELS.includes(state.lv)) addLog(t('newPasLog'), '#6ce3d0');
   }
   saveGame();
   updateHud();
@@ -372,7 +388,7 @@ function damageMob(mob, rawDmg, isSkill = false, allowProcs = true) {
   gainMastery(wDef.mastery, isSkill ? 6 : 4);
 
   if (mob.def.isDummy) {
-    addFloat(mob.x * TILE, mob.y * TILE - 22, isCrit ? `CRIT ${dmg}` : `${dmg}`, isCrit ? '#ffd46b' : '#7ee3ff', isCrit ? 13 : 11);
+    addFloat(mob.x * TILE, mob.y * TILE - 32, isCrit ? `CRIT ${dmg}` : `${dmg}`, isCrit ? '#f2c972' : '#f2a25c', isCrit ? 13 : 11);
     if (!state.tutorial.done && state.tutorial.step === 1) {
       state.tutorial.dummyHits++;
       if (state.tutorial.dummyHits >= 3) advanceTutorial(2);
@@ -381,7 +397,7 @@ function damageMob(mob, rawDmg, isSkill = false, allowProcs = true) {
   }
 
   mob.hp = Math.max(0, mob.hp - dmg);
-  addFloat(mob.x * TILE, mob.y * TILE - 22, isCrit ? `CRIT ${dmg}` : `${dmg}`, isCrit ? '#ffd46b' : '#f2f7fc', isCrit ? 13 : 11);
+  addFloat(mob.x * TILE, mob.y * TILE - 32, isCrit ? `CRIT -${dmg}` : `-${dmg}`, isCrit ? '#f5cf78' : '#f27263', isCrit ? 13 : 11);
 
   if (allowProcs) {
     state.hitCounter++;
@@ -389,19 +405,19 @@ function damageMob(mob, rawDmg, isSkill = false, allowProcs = true) {
     if (rico) {
       const other = mobs.find(o => o !== mob && !o.dead && !o.def.isDummy && Math.hypot(o.x - mob.x, o.y - mob.y) <= 3.8);
       if (other) {
-        addBolt(mob.x * TILE, mob.y * TILE, other.x * TILE, other.y * TILE, '#56e8ff');
+        addBolt(mob.x * TILE, mob.y * TILE - 10, other.x * TILE, other.y * TILE - 10, '#4cd4c0');
         damageMob(other, rawDmg * ((35 + rico * 12) / 100), false, false);
       }
     }
     const over = getPassiveRank('p_overload');
     if (over && state.hitCounter % 4 === 0 && !mob.dead) {
-      addBolt(state.x * TILE, state.y * TILE - 10, mob.x * TILE, mob.y * TILE, '#d59bff');
+      addBolt(state.x * TILE, state.y * TILE - 14, mob.x * TILE, mob.y * TILE - 10, '#b574f2');
       damageMob(mob, getAtk() * ((55 + over * 18) / 100), true, false);
     }
     const syn = getSynergies();
     if (syn.magitek && state.hitCounter % 5 === 0) {
-      addRing(mob.x * TILE, mob.y * TILE, 58, '#ffd46b');
-      addFloat(mob.x * TILE, mob.y * TILE - 38, 'MAGITEK!', '#ffd46b', 11);
+      addRing(mob.x * TILE, mob.y * TILE, 58, '#f0cf65');
+      addFloat(mob.x * TILE, mob.y * TILE - 44, 'ARCANOTECH!', '#f0cf65', 11);
       for (const o of mobs) if (!o.dead && !o.def.isDummy && Math.hypot(o.x - mob.x, o.y - mob.y) <= 2.3) damageMob(o, getAtk() * 0.78, true, false);
     }
   }
@@ -414,7 +430,6 @@ function killMob(mob) {
   mob.respawnTimer = mob.def.isBoss ? 40 : 10 + Math.random() * 6;
   if (targetMob === mob) {
     targetMob = null;
-    // If Auto-Attack is engaged, seamlessly acquire next nearby target!
     if (state.autoAtk) {
       const next = findNearestMob(6.8);
       if (next) targetMob = next;
@@ -437,41 +452,39 @@ function killMob(mob) {
   const siphon = getPassiveRank('p_siphon');
   if (siphon) state.mp = Math.min(getMaxMp(), state.mp + 6 + siphon * 3);
 
-  addFloat(mob.x * TILE, mob.y * TILE - 34, `+${xpGain}XP +${crGain}CR +${frGain}FR${gotCore ? ' +1NC' : ''}`, '#3be08d', 10);
+  addFloat(mob.x * TILE, mob.y * TILE - 42, `+${xpGain}XP  +${crGain}  +${frGain}${gotCore ? ' +1' : ''}`, '#7ee3a2', 10);
   gainXp(xpGain);
 
-  // Drop gear / flasks
   if (Math.random() < 0.25) loots.push({ id: nextId++, kind: 'pot', pot: Math.random() < 0.55 ? 'hp' : 'mp', x: mob.x, y: mob.y, life: 40 });
   if (mob.def.drops.length && Math.random() < (mob.def.isBoss ? 0.65 : mob.isElite ? 0.35 : 0.12)) {
     const gid = mob.def.drops[Math.floor(Math.random() * mob.def.drops.length)];
     loots.push({ id: nextId++, kind: 'gear', gearId: gid, x: mob.x + 0.35, y: mob.y + 0.2, life: 50 });
   }
 
-  // Tutorial progress
   if (!state.tutorial.done) {
     if (state.tutorial.step === 2 && mob.typeKey === 'slime') {
       state.tutorial.slimeKills++;
-      addLog(`Slimes derrotados: ${state.tutorial.slimeKills}/4`, '#56ccf2');
+      addLog(t('slimeCountLog', { n: state.tutorial.slimeKills }), '#6ce3d0');
       if (state.tutorial.slimeKills >= 4) advanceTutorial(3);
     } else if (state.tutorial.step === 4 && mob.typeKey === 'drone_alpha') {
       state.tutorial.alphaDead = true;
-      showToast('DRONE ALFA DERROTADO // CURA NA LYRA!');
-      addLog('Volta a Cidadela e fala com a Lyra para concluir o Tutorial.', '#38e08c');
+      showToast(t('alphaDeadToast'));
+      addLog(t('alphaDeadLog'), '#7ee3a2');
     }
   }
 
-  // Bounty progress
   if (state.bounty.activeId) {
     const b = BOUNTIES_DB.find(x => x.id === state.bounty.activeId);
     if (b && b.targets.includes(mob.typeKey) && state.bounty.progress < b.req) {
       state.bounty.progress++;
-      if (state.bounty.progress >= b.req) showToast(`CONTRATO PRONTO: ${b.title}`);
+      if (state.bounty.progress >= b.req) showToast(t('bountyReadyToast', { title: loc(b.title) }));
     }
   }
 
   if (mob.def.isBoss) {
-    showToast(`BOSS DERROTADO: ${mob.def.name}!`);
-    addLog(`Derrotaste o Boss ${mob.def.name}!`, '#ffd46b');
+    const nm = loc(mob.def.name);
+    showToast(t('bossSlainToast', { name: nm }));
+    addLog(t('bossSlainLog', { name: nm }), '#f2c972');
   }
   saveGame();
   updateHud();
@@ -483,25 +496,24 @@ function damageHero(rawDmg) {
   state.hp = Math.max(0, state.hp - dmg);
   state.hurtFlash = 0.16;
   screenShake = Math.max(screenShake, 2.8);
-  addFloat(state.x * TILE, state.y * TILE - 26, `-${dmg}`, '#ff596c', 12);
+  addFloat(state.x * TILE, state.y * TILE - 34, `-${dmg}`, '#e85a5a', 12);
   gainMastery('defense', 3);
 
   const thorns = getPassiveRank('p_thorns');
   if (thorns) {
-    addRing(state.x * TILE, state.y * TILE, 54, '#3ce0ff');
+    addRing(state.x * TILE, state.y * TILE, 54, '#f08e35');
     for (const m of mobs) if (!m.dead && !m.def.isDummy && Math.hypot(m.x - state.x, m.y - state.y) <= 2.5) damageMob(m, 18 + thorns * 11, false, false);
   }
 
   if (state.hp <= 0) {
-    // Approved GDD Rule: 8% current-level XP penalty (never de-levels or drops gear)
     const xpLost = Math.floor(state.xp * 0.08);
     state.xp = Math.max(0, state.xp - xpLost);
     state.x = 16.5; state.y = 33.0;
     state.moveTarget = null; targetMob = null; state.autoAtk = false;
     state.hp = getMaxHp(); state.mp = getMaxMp();
-    addRing(state.x * TILE, state.y * TILE, 50, '#38e08c');
-    showToast(`DERROTADO // -${xpLost} XP (8%) // BASE`);
-    addLog(`Foste derrotado (-${xpLost} XP) e voltaste ao Posto.`, '#ff596c');
+    addRing(state.x * TILE, state.y * TILE, 50, '#7ee3a2');
+    showToast(t('defeatedToast', { xp: xpLost }));
+    addLog(t('defeatedLog', { xp: xpLost }), '#e85a5a');
     saveGame();
   }
   updateHud();
@@ -520,14 +532,14 @@ function findNearestMob(maxDist = 8.5) {
 
 function triggerActiveSkill(slotIdx) {
   if (slotIdx >= getUnlockedActiveSlots(state.lv)) {
-    showToast(`SLOT DESBLOQUEIA NO LV ${ACTIVE_SLOT_LEVELS[slotIdx]}`);
+    showToast(t('slotUnlockAt', { lv: ACTIVE_SLOT_LEVELS[slotIdx] }));
     return;
   }
   const modId = state.modules.activeSlots[slotIdx];
   const mod = modId ? ACTIVE_MODULES[modId] : null;
-  if (!mod) { showToast('EQUIPA UMA SKILL NO CHASSI'); return; }
+  if (!mod) { showToast(t('equipSkillFirst')); return; }
   if (state.skillTimers[slotIdx] > 0) return;
-  if (state.mp < mod.mp) { showToast(`PRECISAS DE ${mod.mp} MP`); return; }
+  if (state.mp < mod.mp) { showToast(t('needMp', { mp: mod.mp })); return; }
 
   const mk = state.modules.ranks[modId] || 1;
   const syn = getSynergies();
@@ -542,71 +554,71 @@ function triggerActiveSkill(slotIdx) {
 
   const atk = getAtk();
   if (modId === 'sk_plasma') {
-    addRing(state.x * TILE, state.y * TILE, 84, '#3ce0ff');
-    addArc(state.x * TILE, state.y * TILE, 0, '#9ef0ff', 38);
-    addArc(state.x * TILE, state.y * TILE, Math.PI, '#3ce0ff', 38);
+    addRing(state.x * TILE, state.y * TILE, 84, '#f08e35');
+    addArc(state.x * TILE, state.y * TILE, 0, '#ffd480', 40);
+    addArc(state.x * TILE, state.y * TILE, Math.PI, '#f07829', 40);
     for (const m of mobs) if (!m.dead && Math.hypot(m.x - state.x, m.y - state.y) <= 2.8) damageMob(m, atk * (1.7 + mk * 0.25), true);
   } else if (modId === 'sk_triple') {
     const near = mobs.filter(m => !m.dead && Math.hypot(m.x - state.x, m.y - state.y) <= 6.8)
       .sort((a, b) => Math.hypot(a.x - state.x, a.y - state.y) - Math.hypot(b.x - state.x, b.y - state.y))
       .slice(0, 2 + Math.min(3, mk));
-    for (const m of near) projectiles.push({ fromHero: true, x: state.x, y: state.y, target: m, speed: 14.5, color: '#3be08d', dmg: atk * (1.35 + mk * 0.22), isSkill: true });
+    for (const m of near) projectiles.push({ fromHero: true, x: state.x, y: state.y, target: m, speed: 14.5, color: '#4cd4c0', dmg: atk * (1.35 + mk * 0.22), isSkill: true });
   } else if (modId === 'sk_nova') {
     const cx = (targetMob && !targetMob.dead) ? targetMob.x : state.x;
     const cy = (targetMob && !targetMob.dead) ? targetMob.y : state.y;
-    addRing(cx * TILE, cy * TILE, 94, '#c77dff');
-    addBurst(cx * TILE, cy * TILE, '#e8baff', 18, 25);
+    addRing(cx * TILE, cy * TILE, 94, '#4cd4c0');
+    addBurst(cx * TILE, cy * TILE, '#9ef5e8', 18, 25);
     for (const m of mobs) if (!m.dead && Math.hypot(m.x - cx, m.y - cy) <= 3.0) damageMob(m, atk * (1.85 + mk * 0.28), true);
   } else if (modId === 'sk_blink') {
-    addBurst(state.x * TILE, state.y * TILE, '#c77dff', 12, 0);
+    addBurst(state.x * TILE, state.y * TILE, '#4cd4c0', 12, 0);
     let dx = 0, dy = 0;
     if (targetMob && !targetMob.dead) { const d = Math.hypot(targetMob.x - state.x, targetMob.y - state.y) || 1; dx = (targetMob.x - state.x) / d; dy = (targetMob.y - state.y) / d; }
     else { if (state.dir === 'right') dx = 1; else if (state.dir === 'left') dx = -1; else if (state.dir === 'down') dy = 1; else dy = -1; }
     for (let st = 3.2; st >= 0.8; st -= 0.4) {
       if (isWalkable(state.x + dx * st, state.y + dy * st)) { state.x += dx * st; state.y += dy * st; break; }
     }
-    addRing(state.x * TILE, state.y * TILE, 66, '#e8baff');
+    addRing(state.x * TILE, state.y * TILE, 66, '#75f0dc');
     for (const m of mobs) if (!m.dead && Math.hypot(m.x - state.x, m.y - state.y) <= 2.4) damageMob(m, atk * (1.3 + mk * 0.25), true);
   } else if (modId === 'sk_pulse') {
     const h = 45 + mk * 22;
     state.hp = Math.min(getMaxHp(), state.hp + h);
     state.shieldTimer = 4.5;
-    addRing(state.x * TILE, state.y * TILE, 44, '#3be08d');
-    addFloat(state.x * TILE, state.y * TILE - 30, `+${h} HP // ESCUDO`, '#3be08d', 11);
+    addRing(state.x * TILE, state.y * TILE, 46, '#f0b848');
+    addFloat(state.x * TILE, state.y * TILE - 34, `+${h} HP`, '#7ee3a2', 11);
   } else if (modId === 'sk_turret') {
-    turrets = turrets.filter(t => t.life > 0).slice(-1);
+    turrets = turrets.filter(tr => tr.life > 0).slice(-1);
     turrets.push({ id: nextId++, x: state.x + 0.7, y: state.y + 0.3, life: 8 + mk * 2, maxLife: 8 + mk * 2, fireTimer: 0.2, dmg: atk * (0.65 + mk * 0.12) });
-    addRing(state.x * TILE, state.y * TILE, 36, '#3ce0ff');
-    addFloat(state.x * TILE, state.y * TILE - 28, 'TORRETA ATIVA', '#3ce0ff', 11);
+    addRing(state.x * TILE, state.y * TILE, 36, '#f0a835');
+    addFloat(state.x * TILE, state.y * TILE - 32, t('turretActive'), '#f0c66c', 11);
   }
   updateHud();
 }
 
 function usePot(kind) {
   if (kind === 'hp') {
-    if (state.pots.hp <= 0) { showToast('SEM FRASCOS HP'); return; }
+    if (state.pots.hp <= 0) { showToast(t('noHpPot')); return; }
     const max = getMaxHp();
     if (state.hp >= max) return;
     state.pots.hp--;
     const amt = Math.min(max - state.hp, 70 + state.lv * 16);
     state.hp += amt;
-    addFloat(state.x * TILE, state.y * TILE - 28, `+${amt} HP`, '#3be08d', 12);
-    addRing(state.x * TILE, state.y * TILE, 28, '#3be08d');
+    addFloat(state.x * TILE, state.y * TILE - 34, `+${amt} HP`, '#7ee3a2', 12);
+    addRing(state.x * TILE, state.y * TILE, 30, '#e85a5a');
   } else {
-    if (state.pots.mp <= 0) { showToast('SEM FRASCOS MP'); return; }
+    if (state.pots.mp <= 0) { showToast(t('noMpPot')); return; }
     const max = getMaxMp();
     if (state.mp >= max) return;
     state.pots.mp--;
     const amt = Math.min(max - state.mp, 50 + state.lv * 10);
     state.mp += amt;
-    addFloat(state.x * TILE, state.y * TILE - 28, `+${amt} MP`, '#3ce0ff', 12);
-    addRing(state.x * TILE, state.y * TILE, 28, '#3ce0ff');
+    addFloat(state.x * TILE, state.y * TILE - 34, `+${amt} MP`, '#6ce3d0', 12);
+    addRing(state.x * TILE, state.y * TILE, 30, '#3a96cf');
   }
   playSfx('loot'); saveGame(); updateHud();
 }
 
 // =========================================================================
-// 7. SLIDE-OVER DRAWER UI (CHASSI, MOCHILA/REFORJA, CONTRATOS, LOJA, MAESTRIAS)
+// 7. SLIDE-OVER DRAWERS (HARNESS, PACK/REFORGE, FORGE SHOP, BOUNTIES, STATS)
 // =========================================================================
 const drawerBackdrop = document.getElementById('drawerBackdrop');
 const drawerTitle = document.getElementById('drawerTitle');
@@ -623,6 +635,7 @@ document.getElementById('btnCloseDrawer').addEventListener('click', closeDrawer)
 drawerBackdrop.addEventListener('click', e => { if (e.target === drawerBackdrop) closeDrawer(); });
 
 function openChassisDrawer(tab = 'active') {
+  const lang = getLang();
   const used = getUsedCap(), max = getMaxCap();
   const maxAct = getUnlockedActiveSlots(state.lv);
   const maxPas = getUnlockedPassiveSockets(state.lv);
@@ -632,20 +645,24 @@ function openChassisDrawer(tab = 'active') {
   const header = `
     <div class="well" style="padding:8px;display:flex;flex-direction:column;gap:5px;">
       <div class="row" style="justify-content:space-between;font-weight:700;font-size:11px;">
-        <span>CAPACIDADE NUCLEO</span>
-        <span class="mono" style="color:${used >= max ? '#ffd46b' : '#56ccf2'}">${used} / ${max} CAP</span>
+        <span>${t('capTitle')}</span>
+        <span class="mono" style="color:${used >= max ? '#f2c972' : '#6ce3d0'}">${used} / ${max} CAP</span>
       </div>
-      <div class="bar-track" style="height:7px;"><div style="height:100%;width:${Math.min(100, (used / max) * 100)}%;background:#2ca8dc;"></div></div>
+      <div class="bar-track" style="height:7px;"><div style="height:100%;width:${Math.min(100, (used / max) * 100)}%;background:#4cd4c0;"></div></div>
       <div class="row gap-1 mono" style="flex-wrap:wrap;font-size:9px;">
-        <span class="syn-tag syn-tech" style="opacity:${syn.overclock ? 1 : 0.35}">SOBRETENSAO (2+ TECH)</span>
-        <span class="syn-tag syn-arc" style="opacity:${syn.resonance ? 1 : 0.35}">RESSONANCIA (2+ ARC)</span>
-        <span class="syn-tag syn-mag" style="opacity:${syn.magitek ? 1 : 0.35}">MAGITEK (MISTO)</span>
+        <span class="syn-tag syn-tech" style="opacity:${syn.overclock ? 1 : 0.35}">${t('synTechHint')}</span>
+        <span class="syn-tag syn-arc" style="opacity:${syn.resonance ? 1 : 0.35}">${t('synArcHint')}</span>
+        <span class="syn-tag syn-mag" style="opacity:${syn.magitek ? 1 : 0.35}">${t('synMagHint')}</span>
       </div>
-      <div class="mono" style="font-size:10px;color:#8fa6c4;">Reforja atual ate Mk.${maxMk} // FR: ${state.fr} // NC: ${state.nc}</div>
+      <div class="mono row gap-2" style="font-size:10px;color:#b5a188;">
+        <span>${t('reforgeUpTo', { mk: maxMk })}</span>
+        <span class="row gap-1"><img src="${ICON_URLS.ichor}" class="px-ico xs" alt=""/>${state.fr}</span>
+        <span class="row gap-1"><img src="${ICON_URLS.seal}" class="px-ico xs" alt=""/>${state.nc}</span>
+      </div>
     </div>
     <div class="grid-2">
-      <button type="button" data-ctab="active" class="btn btn-sm ${tab === 'active' ? 'btn-primary' : ''}">SKILLS ATIVAS (${maxAct}/3)</button>
-      <button type="button" data-ctab="passive" class="btn btn-sm ${tab === 'passive' ? 'btn-arcane' : ''}">CHIPS &amp; RUNAS (${state.modules.passiveSlots.length}/${maxPas})</button>
+      <button type="button" data-ctab="active" class="btn btn-sm ${tab === 'active' ? 'btn-gold' : ''}">${t('activeSkillsTab', { cur: maxAct })}</button>
+      <button type="button" data-ctab="passive" class="btn btn-sm ${tab === 'passive' ? 'btn-primary' : ''}">${t('passiveRunesTab', { cur: state.modules.passiveSlots.length, max: maxPas })}</button>
     </div>`;
 
   let bodyHtml = '';
@@ -654,71 +671,71 @@ function openChassisDrawer(tab = 'active') {
       const owned = state.modules.ownedActive.includes(m.id);
       const mk = state.modules.ranks[m.id] || 1;
       const eqSlot = state.modules.activeSlots.indexOf(m.id);
-      const frCost = mk * 5, crCost = mk * 90, ncCost = mk >= 2 ? mk - 1 : 0;
+      const frCost = mk * 5, ncCost = mk >= 2 ? mk - 1 : 0;
       let actions = '';
       if (!owned) {
         actions = state.lv < m.reqLv
-          ? `<span class="mono" style="font-size:10px;color:#8fa6c4;">Requer LV ${m.reqLv}</span>`
-          : `<button type="button" data-buyact="${m.id}" class="btn btn-sm btn-gold">DESBLOQUEAR ${m.price} CR</button>`;
+          ? `<span class="mono" style="font-size:10px;color:#9c8a72;">${t('reqLv', { lv: m.reqLv })}</span>`
+          : `<button type="button" data-buyact="${m.id}" class="btn btn-sm btn-gold">${t('unlockBtn')} ${m.price}</button>`;
       } else {
         for (let s = 0; s < maxAct; s++) {
           actions += eqSlot === s
-            ? `<button type="button" data-unact="${s}" class="btn btn-sm btn-danger">TIRAR S${s + 1}</button>`
+            ? `<button type="button" data-unact="${s}" class="btn btn-sm btn-danger">${t('removeBtn')} S${s + 1}</button>`
             : `<button type="button" data-eqact="${m.id}:${s}" class="btn btn-sm btn-primary">S${s + 1}</button>`;
         }
-        if (mk < maxMk) actions += `<button type="button" data-upg="${m.id}" class="btn btn-sm btn-gold">MK.${mk + 1} (${frCost}FR${ncCost ? `/${ncCost}NC` : ''})</button>`;
+        if (mk < maxMk) actions += `<button type="button" data-upg="${m.id}" class="btn btn-sm btn-gold">MK.${mk + 1} (${frCost}I${ncCost ? `/${ncCost}S` : ''})</button>`;
       }
       return `
-        <div class="card-item" style="border-color:${eqSlot >= 0 ? '#46c8f0' : '#25344a'}">
+        <div class="card-item" style="border-color:${eqSlot >= 0 ? '#e3a73b' : '#423528'}">
           <div class="row" style="justify-content:space-between;">
-            <b>${m.name} ${owned ? `<span class="mono" style="color:#ffd46b">Mk.${mk}</span>` : ''}</b>
-            <span class="mono" style="font-size:10px;color:${m.kind === 'tech' ? '#67ccf5' : '#dfb0ff'}">${m.kind === 'tech' ? 'TECH' : 'ARCANO'} // ${m.cap} CAP</span>
+            <span class="row gap-1"><img src="${ICON_URLS[m.icon]}" class="px-ico sm" alt=""/><b>${loc(m.name)} ${owned ? `<span class="mono" style="color:#f2c972">Mk.${mk}</span>` : ''}</b></span>
+            <span class="mono" style="font-size:10px;color:${m.kind === 'tech' ? '#f0a854' : '#6ce3d0'}">${m.kind === 'tech' ? 'FORJA' : 'ICOR'} // ${m.cap} CAP</span>
           </div>
-          <div style="font-size:11px;color:#9eb5d1;">${m.desc(mk)}</div>
+          <div style="font-size:11px;color:#c7bba7;">${m.desc(mk, lang)}</div>
           <div class="row gap-1" style="flex-wrap:wrap;">${actions}</div>
         </div>`;
     }).join('');
   } else {
-    bodyHtml = `<div class="mono" style="font-size:10px;color:#8fa6c4;">Sockets desbloqueiam nos niveis: 2, 5, 10, 15, 18.</div>` +
+    bodyHtml = `<div class="mono" style="font-size:10px;color:#9c8a72;">${t('socketsUnlockHint')}</div>` +
       Object.values(PASSIVE_MODULES).map(m => {
         const owned = state.modules.ownedPassive.includes(m.id);
         const mk = state.modules.ranks[m.id] || 1;
         const eq = state.modules.passiveSlots.includes(m.id);
-        const frCost = mk * 5, crCost = mk * 90, ncCost = mk >= 2 ? mk - 1 : 0;
+        const frCost = mk * 5, ncCost = mk >= 2 ? mk - 1 : 0;
         let actions = '';
         if (!owned) {
           actions = state.lv < m.reqLv
-            ? `<span class="mono" style="font-size:10px;color:#8fa6c4;">Requer LV ${m.reqLv}</span>`
-            : `<button type="button" data-buypas="${m.id}" class="btn btn-sm btn-gold">DESBLOQUEAR ${m.price} CR</button>`;
+            ? `<span class="mono" style="font-size:10px;color:#9c8a72;">${t('reqLv', { lv: m.reqLv })}</span>`
+            : `<button type="button" data-buypas="${m.id}" class="btn btn-sm btn-gold">${t('unlockBtn')} ${m.price}</button>`;
         } else {
           actions = eq
-            ? `<button type="button" data-togpas="${m.id}" class="btn btn-sm btn-danger">DESENCAIXAR</button>`
-            : `<button type="button" data-togpas="${m.id}" class="btn btn-sm btn-primary">ENCAIXAR (${m.cap} CAP)</button>`;
-          if (mk < maxMk) actions += `<button type="button" data-upg="${m.id}" class="btn btn-sm btn-gold">MK.${mk + 1} (${frCost}FR${ncCost ? `/${ncCost}NC` : ''})</button>`;
+            ? `<button type="button" data-togpas="${m.id}" class="btn btn-sm btn-danger">${t('unsocketBtn')}</button>`
+            : `<button type="button" data-togpas="${m.id}" class="btn btn-sm btn-primary">${t('socketBtn')} (${m.cap} CAP)</button>`;
+          if (mk < maxMk) actions += `<button type="button" data-upg="${m.id}" class="btn btn-sm btn-gold">MK.${mk + 1} (${frCost}I${ncCost ? `/${ncCost}S` : ''})</button>`;
         }
         return `
-          <div class="card-item" style="border-color:${eq ? (m.kind === 'tech' ? '#3ce0ff' : '#c77dff') : '#25344a'}">
+          <div class="card-item" style="border-color:${eq ? (m.kind === 'tech' ? '#e3a73b' : '#4cd4c0') : '#423528'}">
             <div class="row" style="justify-content:space-between;">
-              <b>${m.name} ${owned ? `<span class="mono" style="color:#ffd46b">Mk.${mk}</span>` : ''}</b>
-              <span class="mono" style="font-size:10px;color:${m.kind === 'tech' ? '#67ccf5' : '#dfb0ff'}">${m.kind === 'tech' ? 'TECH' : 'ARCANO'} // ${m.cap} CAP</span>
+              <b>${loc(m.name)} ${owned ? `<span class="mono" style="color:#f2c972">Mk.${mk}</span>` : ''}</b>
+              <span class="mono" style="font-size:10px;color:${m.kind === 'tech' ? '#f0a854' : '#6ce3d0'}">${m.kind === 'tech' ? 'FORJA' : 'ICOR'} // ${m.cap} CAP</span>
             </div>
-            <div style="font-size:11px;color:#9eb5d1;">${m.desc(mk)}</div>
+            <div style="font-size:11px;color:#c7bba7;">${m.desc(mk, lang)}</div>
             <div class="row gap-1" style="flex-wrap:wrap;">${actions}</div>
           </div>`;
       }).join('');
   }
 
-  openDrawer('EXO-CHASSI MODULAR', header + bodyHtml, body => {
+  openDrawer(t('drawerHarness'), header + bodyHtml, body => {
     body.querySelectorAll('[data-ctab]').forEach(b => b.addEventListener('click', () => openChassisDrawer(b.dataset.ctab)));
     body.querySelectorAll('[data-buyact]').forEach(b => b.addEventListener('click', () => {
       const m = ACTIVE_MODULES[b.dataset.buyact];
-      if (state.cr < m.price) { showToast('CREDITOS INSUFICIENTES'); return; }
+      if (state.cr < m.price) { showToast(t('notEnoughCoins')); return; }
       state.cr -= m.price; state.modules.ownedActive.push(m.id); state.modules.ranks[m.id] = 1;
       playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('active');
     }));
     body.querySelectorAll('[data-buypas]').forEach(b => b.addEventListener('click', () => {
       const m = PASSIVE_MODULES[b.dataset.buypas];
-      if (state.cr < m.price) { showToast('CREDITOS INSUFICIENTES'); return; }
+      if (state.cr < m.price) { showToast(t('notEnoughCoins')); return; }
       state.cr -= m.price; state.modules.ownedPassive.push(m.id); state.modules.ranks[m.id] = 1;
       playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('passive');
     }));
@@ -727,7 +744,7 @@ function openChassisDrawer(tab = 'active') {
       const prev = state.modules.activeSlots[s];
       const other = state.modules.activeSlots.indexOf(id);
       const delta = other >= 0 ? 0 : ACTIVE_MODULES[id].cap - (prev ? ACTIVE_MODULES[prev].cap : 0);
-      if (getUsedCap() + delta > getMaxCap()) { showToast('CAP INSUFICIENTE'); return; }
+      if (getUsedCap() + delta > getMaxCap()) { showToast(t('notEnoughCap')); return; }
       if (other >= 0) state.modules.activeSlots[other] = prev;
       state.modules.activeSlots[s] = id;
       playSfx('loot'); saveGame(); updateHud(); openChassisDrawer('active');
@@ -740,8 +757,8 @@ function openChassisDrawer(tab = 'active') {
       const id = b.dataset.togpas, idx = state.modules.passiveSlots.indexOf(id);
       if (idx >= 0) state.modules.passiveSlots.splice(idx, 1);
       else {
-        if (state.modules.passiveSlots.length >= maxPas) { showToast(`LIMITE ${maxPas} SOCKETS`); return; }
-        if (getUsedCap() + PASSIVE_MODULES[id].cap > getMaxCap()) { showToast('CAP INSUFICIENTE'); return; }
+        if (state.modules.passiveSlots.length >= maxPas) { showToast(t('socketLimit', { max: maxPas })); return; }
+        if (getUsedCap() + PASSIVE_MODULES[id].cap > getMaxCap()) { showToast(t('notEnoughCap')); return; }
         state.modules.passiveSlots.push(id);
         if (!state.tutorial.done && state.tutorial.step === 3) advanceTutorial(4);
       }
@@ -750,16 +767,20 @@ function openChassisDrawer(tab = 'active') {
     body.querySelectorAll('[data-upg]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.upg, mk = state.modules.ranks[id] || 1;
       const frC = mk * 5, crC = mk * 90, ncC = mk >= 2 ? mk - 1 : 0;
-      if (state.fr < frC || state.cr < crC || state.nc < ncC) { showToast(`PRECISAS ${frC}FR / ${crC}CR${ncC ? ` / ${ncC}NC` : ''}`); return; }
+      if (state.fr < frC || state.cr < crC || state.nc < ncC) {
+        showToast(t('needMats', { fr: frC, cr: crC, nc: ncC ? ` / ${ncC} S` : '' }));
+        return;
+      }
       state.fr -= frC; state.cr -= crC; state.nc -= ncC;
       state.modules.ranks[id] = mk + 1;
-      playSfx('levelup'); showToast(`REFORJADO PARA MK.${mk + 1}!`);
+      playSfx('levelup'); showToast(t('reforgedMk', { mk: mk + 1 }));
       saveGame(); updateHud(); openChassisDrawer(tab);
     }));
   });
 }
 
 function openBagDrawer() {
+  const slotLabels = t('slotNames');
   const fmtGear = (obj, extraBtns) => {
     const base = GEAR_DB[obj.id], st = gearStats(obj);
     const parts = [];
@@ -771,54 +792,54 @@ function openBagDrawer() {
     return `
       <div class="card-item rar-t${base.tier}">
         <div class="row" style="justify-content:space-between;">
-          <b>${base.name} <span class="mono" style="color:#ffd46b">${obj.plus ? `+${obj.plus}` : ''}</span></b>
-          <span class="mono" style="font-size:10px;color:#8fa6c4;">T${base.tier} // LV ${base.reqLv}</span>
+          <b>${loc(base.name)} <span class="mono" style="color:#f2c972">${obj.plus ? `+${obj.plus}` : ''}</span></b>
+          <span class="mono" style="font-size:10px;color:#b5a188;">T${base.tier} // LV ${base.reqLv}</span>
         </div>
-        <div class="mono" style="font-size:10px;color:#9eb5d1;">${parts.join(' / ')}</div>
+        <div class="mono" style="font-size:10px;color:#c7bba7;">${parts.join(' / ')}</div>
         <div class="row gap-1" style="flex-wrap:wrap;">${extraBtns}</div>
       </div>`;
   };
 
-  const slots = ['weapon','armor','core','relic'].map(sl => {
+  const slots = ['weapon', 'armor', 'core', 'relic'].map(sl => {
     const obj = state.equip[sl];
-    if (!obj) return `<div class="well mono" style="padding:6px 8px;font-size:11px;color:#667b96;">${sl.toUpperCase()}: [VAZIO]</div>`;
+    if (!obj) return `<div class="well mono" style="padding:6px 8px;font-size:11px;color:#7a6c5c;">${slotLabels[sl]}: [${t('emptySlot')}]</div>`;
     const canRef = (obj.plus || 0) < 5;
     const refFr = ((obj.plus || 0) + 1) * 4, refCr = ((obj.plus || 0) + 1) * 75;
     return fmtGear(obj, `
-      ${canRef ? `<button type="button" data-reforge="${sl}" class="btn btn-sm btn-gold">REFORJA +${(obj.plus || 0) + 1} (${refFr}FR/${refCr}CR)</button>` : '<span class="mono" style="color:#ffd46b;font-size:10px;">MAX +5</span>'}
-      <button type="button" data-unequip="${sl}" class="btn btn-sm">TIRAR</button>
+      ${canRef ? `<button type="button" data-reforge="${sl}" class="btn btn-sm btn-gold">${t('reforgeBtn', { next: (obj.plus || 0) + 1 })} (${refFr}I/${refCr}C)</button>` : '<span class="mono" style="color:#f2c972;font-size:10px;">MAX +5</span>'}
+      <button type="button" data-unequip="${sl}" class="btn btn-sm">${t('unequipBtn')}</button>
     `);
   }).join('');
 
   const bagList = state.bag.length === 0
-    ? '<div class="well" style="padding:12px;text-align:center;color:#748aa6;">Mochila vazia. Caca monstros e bosses para drops T1-T4.</div>'
+    ? `<div class="well" style="padding:12px;text-align:center;color:#9c8a72;">${t('bagEmpty')}</div>`
     : state.bag.map((obj, idx) => {
         const base = GEAR_DB[obj.id];
         const sell = Math.floor(base.price * 0.45), fr = base.tier * 3;
         return fmtGear(obj, `
-          <button type="button" data-equip="${idx}" class="btn btn-sm btn-primary">EQUIPAR</button>
-          <button type="button" data-salvage="${idx}" class="btn btn-sm btn-arcane">+${fr}FR</button>
-          <button type="button" data-sell="${idx}" class="btn btn-sm btn-gold">+${sell}CR</button>
+          <button type="button" data-equip="${idx}" class="btn btn-sm btn-primary">${t('equipBtn')}</button>
+          <button type="button" data-salvage="${idx}" class="btn btn-sm btn-arcane">+${fr} I</button>
+          <button type="button" data-sell="${idx}" class="btn btn-sm btn-gold">+${sell} C</button>
         `);
       }).join('');
 
-  openDrawer(`MOCHILA (${state.bag.length}/24) // ATK ${getAtk()} // DEF ${getDef()}`, `
-    <div class="opt-label">EQUIPAMENTO ATIVO (REFORJA +0 A +5)</div>
+  openDrawer(`${t('drawerBag')} (${state.bag.length}/24) // ATK ${getAtk()} // DEF ${getDef()}`, `
+    <div class="opt-label">${t('activeEquipHdr')}</div>
     ${slots}
-    <div class="opt-label" style="margin-top:4px;">ITENS NA MOCHILA</div>
+    <div class="opt-label" style="margin-top:4px;">${t('bagItemsHdr')}</div>
     ${bagList}
   `, body => {
     body.querySelectorAll('[data-reforge]').forEach(b => b.addEventListener('click', () => {
       const sl = b.dataset.reforge, obj = state.equip[sl];
       const next = (obj.plus || 0) + 1, frC = next * 4, crC = next * 75;
-      if (state.fr < frC || state.cr < crC) { showToast(`PRECISAS ${frC}FR E ${crC}CR`); return; }
+      if (state.fr < frC || state.cr < crC) { showToast(t('needMats', { fr: frC, cr: crC, nc: '' })); return; }
       state.fr -= frC; state.cr -= crC; obj.plus = next;
-      playSfx('levelup'); showToast(`REFORJADO PARA +${next}!`);
+      playSfx('levelup'); showToast(t('reforgedPlus', { plus: next }));
       saveGame(); updateHud(); openBagDrawer();
     }));
     body.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => {
       const idx = Number(b.dataset.equip), obj = state.bag[idx], base = GEAR_DB[obj.id];
-      if (state.lv < base.reqLv) { showToast(`REQUER NIVEL ${base.reqLv}`); return; }
+      if (state.lv < base.reqLv) { showToast(t('reqLv', { lv: base.reqLv })); return; }
       const prev = state.equip[base.slot];
       state.equip[base.slot] = obj; state.bag.splice(idx, 1);
       if (prev) state.bag.push(prev);
@@ -826,7 +847,7 @@ function openBagDrawer() {
     }));
     body.querySelectorAll('[data-unequip]').forEach(b => b.addEventListener('click', () => {
       const sl = b.dataset.unequip;
-      if (state.bag.length >= 24) { showToast('MOCHILA CHEIA'); return; }
+      if (state.bag.length >= 24) { showToast(t('bagFull')); return; }
       state.bag.push(state.equip[sl]); state.equip[sl] = null;
       saveGame(); updateHud(); openBagDrawer();
     }));
@@ -846,33 +867,33 @@ function openBagDrawer() {
 function openShopDrawer() {
   const potsHtml = `
     <div class="grid-2">
-      <button type="button" data-buypot="hp" class="btn btn-gold">FRASCO HP (25 CR)</button>
-      <button type="button" data-buypot="mp" class="btn btn-gold">FRASCO MP (20 CR)</button>
+      <button type="button" data-buypot="hp" class="btn btn-gold"><img src="${ICON_URLS.hp_flask}" class="px-ico sm" alt=""/>${t('buyHpPot')}</button>
+      <button type="button" data-buypot="mp" class="btn btn-gold"><img src="${ICON_URLS.mp_flask}" class="px-ico sm" alt=""/>${t('buyMpPot')}</button>
     </div>`;
   const gearHtml = Object.values(GEAR_DB).map(g => `
     <div class="card-item rar-t${g.tier}">
       <div class="row" style="justify-content:space-between;">
-        <b>${g.name}</b>
-        <span class="mono" style="font-size:10px;color:#8fa6c4;">T${g.tier} // LV ${g.reqLv}</span>
+        <b>${loc(g.name)}</b>
+        <span class="mono" style="font-size:10px;color:#b5a188;">T${g.tier} // LV ${g.reqLv}</span>
       </div>
       <div class="row" style="justify-content:space-between;align-items:center;">
-        <span class="mono" style="font-size:10px;color:#9eb5d1;">${g.atk ? `+${g.atk}ATK ` : ''}${g.def ? `+${g.def}DEF ` : ''}${g.hp ? `+${g.hp}HP ` : ''}${g.cap ? `+${g.cap}CAP` : ''}</span>
-        <button type="button" data-buygear="${g.id}" class="btn btn-sm btn-gold">${g.price} CR</button>
+        <span class="mono" style="font-size:10px;color:#c7bba7;">${g.atk ? `+${g.atk}ATK ` : ''}${g.def ? `+${g.def}DEF ` : ''}${g.hp ? `+${g.hp}HP ` : ''}${g.cap ? `+${g.cap}CAP` : ''}</span>
+        <button type="button" data-buygear="${g.id}" class="btn btn-sm btn-gold"><img src="${ICON_URLS.coin}" class="px-ico xs" alt=""/>${g.price}</button>
       </div>
     </div>`).join('');
 
-  openDrawer(`MERCADOR VEX // CR ${state.cr}`, potsHtml + gearHtml, body => {
+  openDrawer(`${t('drawerShop')} // ${state.cr}`, potsHtml + gearHtml, body => {
     body.querySelectorAll('[data-buypot]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.buypot, cost = k === 'hp' ? 25 : 20;
-      if (state.cr < cost) { showToast('CREDITOS INSUFICIENTES'); return; }
+      if (state.cr < cost) { showToast(t('notEnoughCoins')); return; }
       state.cr -= cost; state.pots[k]++; playSfx('loot'); saveGame(); updateHud(); openShopDrawer();
     }));
     body.querySelectorAll('[data-buygear]').forEach(b => b.addEventListener('click', () => {
       const g = GEAR_DB[b.dataset.buygear];
-      if (state.cr < g.price) { showToast('CREDITOS INSUFICIENTES'); return; }
-      if (state.bag.length >= 24) { showToast('MOCHILA CHEIA'); return; }
+      if (state.cr < g.price) { showToast(t('notEnoughCoins')); return; }
+      if (state.bag.length >= 24) { showToast(t('bagFull')); return; }
       state.cr -= g.price; state.bag.push({ id: g.id, plus: 0 });
-      playSfx('loot'); showToast(`COMPRADO: ${g.name}`); saveGame(); updateHud(); openShopDrawer();
+      playSfx('loot'); showToast(t('boughtItem', { name: loc(g.name) })); saveGame(); updateHud(); openShopDrawer();
     }));
   });
 }
@@ -883,19 +904,19 @@ function openBountiesDrawer() {
     const ready = active && state.bounty.progress >= b.req;
     const locked = state.lv < b.minLv;
     return `
-      <div class="card-item" style="border-color:${ready ? '#ffd46b' : active ? '#3ce0ff' : '#25344a'}">
+      <div class="card-item" style="border-color:${ready ? '#f2c972' : active ? '#4cd4c0' : '#423528'}">
         <div class="row" style="justify-content:space-between;">
-          <b>${b.title}</b>
-          <span class="mono" style="font-size:10px;color:${ready ? '#ffd46b' : '#67ccf5'}">${active ? `${state.bounty.progress}/${b.req}` : `LV ${b.minLv}+`}</span>
+          <b>${loc(b.title)}</b>
+          <span class="mono" style="font-size:10px;color:${ready ? '#f2c972' : '#6ce3d0'}">${active ? `${state.bounty.progress}/${b.req}` : `LV ${b.minLv}+`}</span>
         </div>
-        <div style="font-size:11px;color:#9eb5d1;">${b.desc}</div>
-        <div class="mono" style="font-size:10px;color:#ffd46b;">+${b.xp}XP / +${b.cr}CR / +${b.fr}FR${b.nc ? ` / +${b.nc}NC` : ''}</div>
-        ${ready ? `<button type="button" data-claimb="${b.id}" class="btn btn-sm btn-gold">RECEBER RECOMPENSA</button>`
-          : !active && !locked ? `<button type="button" data-accb="${b.id}" class="btn btn-sm btn-primary">ACEITAR CONTRATO</button>` : ''}
+        <div style="font-size:11px;color:#c7bba7;">${loc(b.desc)}</div>
+        <div class="mono" style="font-size:10px;color:#f2c972;">+${b.xp}XP / +${b.cr}C / +${b.fr}I${b.nc ? ` / +${b.nc}S` : ''}</div>
+        ${ready ? `<button type="button" data-claimb="${b.id}" class="btn btn-sm btn-gold">${t('claimReward')}</button>`
+          : !active && !locked ? `<button type="button" data-accb="${b.id}" class="btn btn-sm btn-primary">${t('acceptContract')}</button>` : ''}
       </div>`;
   }).join('');
 
-  openDrawer('CONTRATOS DE CACA (REPETIVEIS)', html, body => {
+  openDrawer(t('drawerBounties'), html, body => {
     body.querySelectorAll('[data-accb]').forEach(b => b.addEventListener('click', () => {
       state.bounty = { activeId: b.dataset.accb, progress: 0 };
       saveGame(); openBountiesDrawer();
@@ -905,7 +926,7 @@ function openBountiesDrawer() {
       if (!def) return;
       state.cr += def.cr; state.fr += def.fr; state.nc += def.nc;
       state.bounty = { activeId: null, progress: 0 };
-      gainXp(def.xp); playSfx('levelup'); showToast(`CONTRATO CONCLUIDO!`);
+      gainXp(def.xp); playSfx('levelup'); showToast(t('bountyDoneToast'));
       saveGame(); updateHud(); openBountiesDrawer();
     }));
   });
@@ -920,59 +941,68 @@ function openStatsDrawer() {
         <div class="bar-track" style="height:7px;"><div style="height:100%;width:${pct}%;background:${col};"></div></div>
       </div>`;
   };
-  openDrawer(`${state.char.name.toUpperCase()} // NIVEL ${state.lv}/${MAX_LEVEL}`, `
+  openDrawer(`${state.char.name.toUpperCase()} // LV ${state.lv}/${MAX_LEVEL}`, `
     <div class="grid-2 mono">
-      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">ATAQUE</div><b style="font-size:15px;color:#56ccf2">${getAtk()}</b></div>
-      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">DEFESA</div><b style="font-size:15px;color:#3be08d">${getDef()}</b></div>
-      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">XP ATUAL</div><b style="font-size:12px;color:#ffd46b">${state.xp} / ${XP_TABLE[state.lv] || 'MAX'}</b></div>
-      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#8fa6c4;">ABATES / BOSS</div><b style="font-size:14px;">${state.kills} / ${state.bossKills}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#b5a188;">${t('statAtk')}</div><b style="font-size:15px;color:#f0a854">${getAtk()}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#b5a188;">${t('statDef')}</div><b style="font-size:15px;color:#7ee3a2">${getDef()}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#b5a188;">${t('statXp')}</div><b style="font-size:12px;color:#f2c972">${state.xp} / ${XP_TABLE[state.lv] || 'MAX'}</b></div>
+      <div class="well" style="padding:7px;"><div style="font-size:10px;color:#b5a188;">${t('statKills')}</div><b style="font-size:14px;">${state.kills} / ${state.bossKills}</b></div>
     </div>
     <div class="well" style="padding:9px;display:flex;flex-direction:column;gap:8px;">
-      <div class="opt-label">MAESTRIAS (SOBEM PELO USO)</div>
-      ${bar('LAMINA (MELEE)', 'melee', '#3ce0ff')}
-      ${bar('PRECISAO (DISTANCIA)', 'ranged', '#3be08d')}
-      ${bar('ARCANO (MAGIA)', 'arcane', '#c77dff')}
-      ${bar('BLINDAGEM (DEFESA)', 'defense', '#ffd46b')}
+      <div class="opt-label">${t('masteriesHdr')}</div>
+      ${bar(t('mMelee'), 'melee', '#f08e35')}
+      ${bar(t('mRanged'), 'ranged', '#4cd4c0')}
+      ${bar(t('mArcane'), 'arcane', '#b574f2')}
+      ${bar(t('mDefense'), 'defense', '#f2c972')}
     </div>
   `);
 }
 
 function openSysDrawer() {
-  openDrawer('SISTEMA', `
-    <button id="btnSysFs" type="button" class="btn btn-primary">FULLSCREEN HORIZONTAL</button>
-    <button id="btnSysRecall" type="button" class="btn">TELETRANSPORTE PARA A BASE</button>
-    <button id="btnSysEditChar" type="button" class="btn">EDITAR APARENCIA (CORPO/CABELO)</button>
-    <button id="btnSysSound" type="button" class="btn">SOM: ${soundOn ? 'LIGADO' : 'DESLIGADO'}</button>
-    <button id="btnSysSave" type="button" class="btn">GUARDAR AGORA</button>
-    <button id="btnSysTitle" type="button" class="btn">VOLTAR AO ECRA INICIAL</button>
-    <button id="btnSysReset" type="button" class="btn btn-danger">APAGAR SAVE E RECOMECAR</button>
+  openDrawer(t('drawerSys'), `
+    <button id="btnSysFs" type="button" class="btn btn-gold">${t('sysFs')}</button>
+    <button id="btnSysLang" type="button" class="btn btn-primary">${t('sysLang')}</button>
+    <button id="btnSysRecall" type="button" class="btn">${t('sysRecall')}</button>
+    <button id="btnSysEditChar" type="button" class="btn">${t('sysEditChar')}</button>
+    <button id="btnSysSound" type="button" class="btn">${soundOn ? t('sysSoundOn') : t('sysSoundOff')}</button>
+    <button id="btnSysSave" type="button" class="btn">${t('sysSave')}</button>
+    <button id="btnSysTitle" type="button" class="btn">${t('sysTitle')}</button>
+    <button id="btnSysReset" type="button" class="btn btn-danger">${t('sysReset')}</button>
   `, body => {
     body.querySelector('#btnSysFs').addEventListener('click', () => { toggleFullscreenLandscape(); closeDrawer(); });
-    body.querySelector('#btnSysRecall').addEventListener('click', () => {
-      state.x = 16.5; state.y = 33.0; state.moveTarget = null; targetMob = null; state.autoAtk = false;
-      addRing(state.x * TILE, state.y * TILE, 42, '#46c8f0');
-      showToast('TELETRANSPORTADO PARA O POSTO AETHER-01');
-      updateHud(); closeDrawer();
+    body.querySelector('#btnSysLang').addEventListener('click', () => {
+      setLang(getLang() === 'pt' ? 'en' : 'pt');
+      applyStaticLocale();
+      updateHud();
+      openSysDrawer();
     });
+    body.querySelector('#btnSysRecall').addEventListener('click', () => { warpHome(); closeDrawer(); });
     body.querySelector('#btnSysEditChar').addEventListener('click', () => { closeDrawer(); showScreen('creator'); });
     body.querySelector('#btnSysSound').addEventListener('click', () => { soundOn = !soundOn; openSysDrawer(); });
-    body.querySelector('#btnSysSave').addEventListener('click', () => { saveGame(); showToast('PROGRESSO GUARDADO'); closeDrawer(); });
+    body.querySelector('#btnSysSave').addEventListener('click', () => { saveGame(); showToast(t('savedToast')); closeDrawer(); });
     body.querySelector('#btnSysTitle').addEventListener('click', () => { saveGame(); closeDrawer(); showScreen('title'); });
     body.querySelector('#btnSysReset').addEventListener('click', () => {
-      if (!confirm('Apagar todo o progresso?')) return;
-      localStorage.removeItem(SAVE_KEY); location.reload();
+      if (!confirm(t('confirmReset'))) return;
+      localStorage.removeItem(SAVE_KEY); localStorage.removeItem(LEGACY_SAVE_KEY); location.reload();
     });
   });
+}
+
+function warpHome() {
+  state.x = 16.5; state.y = 33.0; state.moveTarget = null; targetMob = null; state.autoAtk = false;
+  addRing(state.x * TILE, state.y * TILE, 42, '#4cd4c0');
+  showToast(t('warpedBase'));
+  updateHud();
 }
 
 function interactNpc(npc) {
   if (npc.role === 'console') {
     if (!state.tutorial.done && state.tutorial.step === 0) advanceTutorial(1);
-    else showToast('CONSOLA AETHER-01 // TODOS OS SISTEMAS ONLINE');
+    else showToast(t('guideOnline'));
   } else if (npc.role === 'heal') {
     state.hp = getMaxHp(); state.mp = getMaxMp();
-    addRing(state.x * TILE, state.y * TILE, 42, '#3be08d');
-    showToast('LYRA RESTAUROU TODO O HP E MP');
+    addRing(state.x * TILE, state.y * TILE, 44, '#7ee3a2');
+    showToast(t('healedFull'));
     if (!state.tutorial.done && state.tutorial.step === 4 && state.tutorial.alphaDead) advanceTutorial(5);
     updateHud();
   } else if (npc.role === 'shop') openShopDrawer();
@@ -980,34 +1010,42 @@ function interactNpc(npc) {
 }
 
 // =========================================================================
-// 8. HUD SYNC (OPTION 2: NEO-CLASSIC TIBIA / RUCOY RPG CHROME)
+// 8. LOCALE & HUD SYNC
 // =========================================================================
-function bindStaticIcons() {
-  const map = {
-    icoCoin: ICONS.coin,
-    icoShard: ICONS.shard,
-    icoCore: ICONS.core,
-    icoMenuChip: ICONS.chip,
-    icoMenuBag: ICONS.bag,
-    icoMenuScroll: ICONS.scroll,
-    icoMenuGear: ICONS.gear,
-    icoWpnMelee: ICONS.sword,
-    icoWpnRanged: ICONS.rifle,
-    icoWpnArcane: ICONS.staff,
-    icoFlaskHp: ICONS.hpFlask,
-    icoFlaskMp: ICONS.mpFlask,
-    icoWarp: ICONS.warp,
-    icoFs: ICONS.fullscreen,
-    icoAutoAtk: ICONS.autoAtk
-  };
-  for (const [id, svg] of Object.entries(map)) {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = svg;
-  }
+function applyStaticLocale() {
+  const setTxt = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = t(key); };
+  document.getElementById('btnLangTitle').textContent = getLang() === 'pt' ? 'PT-BR' : 'EN';
+  setTxt('txtBadgeAlpha', 'badgeAlpha');
+  setTxt('btnFsTitle', 'btnFullscreen');
+  setTxt('txtLogoKicker', 'subtitle');
+  setTxt('btnContinue', 'btnContinue');
+  setTxt('btnNewChar', 'btnNewChar');
+  setTxt('btnBackTitle', 'back');
+  setTxt('txtCreateTitle', 'createTitle');
+  setTxt('txtCreateSub', 'createSub');
+  setTxt('btnRandomize', 'random');
+  setTxt('btnEnterWorld', 'play');
+  setTxt('btnRotLeft', 'rotLeft');
+  setTxt('btnRotRight', 'rotRight');
+  setTxt('txtNameLabel', 'nameLabel');
+  setTxt('btnTabBody', 'tabBody');
+  setTxt('btnTabCloak', 'tabCloak');
+  setTxt('btnTabCore', 'tabCore');
+  setTxt('txtBaseBody', 'baseBody');
+  setTxt('btnBodyMale', 'male');
+  setTxt('btnBodyFemale', 'female');
+  setTxt('txtSkinTone', 'skinTone');
+  setTxt('txtCloakColor', 'cloakColor');
+  setTxt('txtCoreColor', 'coreColor');
+  setTxt('txtLogTitle', 'logTitle');
+  setTxt('btnCloseDrawer', 'close');
+  const walkBtn = document.getElementById('btnToggleWalk');
+  if (walkBtn) walkBtn.textContent = prevWalk ? t('walkOn') : t('walkOff');
+  renderLogFeed();
 }
 
 function updateHud() {
-  document.getElementById('hudName').textContent = state.char.name;
+  document.getElementById('hudName').textContent = state.char.name.toUpperCase();
   document.getElementById('hudLv').textContent = String(state.lv);
   document.getElementById('hudCr').textContent = state.cr;
   document.getElementById('hudFr').textContent = state.fr;
@@ -1019,48 +1057,47 @@ function updateHud() {
 
   document.querySelectorAll('.wpn-btn').forEach(b => b.classList.toggle('active', b.dataset.weapon === state.weaponMode));
 
-  // Skill buttons: hide locked slots completely so Lv 1 HUD stays ultra-clean!
   const unlockedAct = getUnlockedActiveSlots(state.lv);
   [0, 1, 2].forEach(i => {
     const btn = document.getElementById(`btnSkill${i + 1}`);
     const lbl = document.getElementById(`sk${i + 1}Lbl`);
-    const ico = document.getElementById(`icoSkill${i + 1}`);
+    const img = document.getElementById(`imgSkill${i + 1}`);
     if (i >= unlockedAct) {
       btn.classList.add('hidden');
     } else {
       btn.classList.remove('hidden');
       const m = state.modules.activeSlots[i] ? ACTIVE_MODULES[state.modules.activeSlots[i]] : null;
-      lbl.textContent = m ? m.short : 'VAZIO';
-      if (ico) {
-        ico.innerHTML = m && ICONS[m.id] ? ICONS[m.id] : ICONS.chip;
-        ico.style.opacity = m ? '1' : '0.35';
+      lbl.textContent = m ? loc(m.short) : t('emptySlot');
+      if (img) {
+        img.src = m && ICON_URLS[m.icon] ? ICON_URLS[m.icon] : ICON_URLS.harness;
+        img.style.opacity = m ? '1' : '0.32';
       }
     }
   });
 
-  // Synergy Tags
   const syn = getSynergies();
   const tags = [];
-  if (syn.overclock) tags.push(`<span class="syn-tag syn-tech">SOBRETENSAO +${Math.round(syn.overclock * 100)}%</span>`);
-  if (syn.resonance) tags.push(`<span class="syn-tag syn-arc">RESSONANCIA -${Math.round(syn.resonance * 100)}%</span>`);
-  if (syn.magitek) tags.push(`<span class="syn-tag syn-mag">MAGITEK</span>`);
+  if (syn.overclock) tags.push(`<span class="syn-tag syn-tech">${t('synTech', { pct: Math.round(syn.overclock * 100) })}</span>`);
+  if (syn.resonance) tags.push(`<span class="syn-tag syn-arc">${t('synArc', { pct: Math.round(syn.resonance * 100) })}</span>`);
+  if (syn.magitek) tags.push(`<span class="syn-tag syn-mag">${t('synMag')}</span>`);
   document.getElementById('hudSynergies').innerHTML = tags.join('');
 
-  // Tutorial banner
+  // Collapsible 1-line Quest Pill (left-aligned below unit frame!)
   const tutEl = document.getElementById('tutorialCard');
   if (state.tutorial.done) tutEl.classList.add('hidden');
   else {
     const st = TUTORIAL_STEPS[state.tutorial.step] || TUTORIAL_STEPS[0];
     tutEl.classList.remove('hidden');
-    document.getElementById('tutStep').textContent = `TUT ${state.tutorial.step + 1}/5`;
-    document.getElementById('tutTitle').textContent = `${st.title}:`;
-    document.getElementById('tutDesc').textContent = st.desc;
+    document.getElementById('tutStep').textContent = `${state.tutorial.step + 1}/5`;
+    document.getElementById('tutTitle').textContent = loc(st.title);
+    const descEl = document.getElementById('tutDesc');
+    descEl.textContent = loc(st.desc);
+    descEl.classList.toggle('hidden', !tutExpanded);
   }
 
-  // Auto-Attack Button state
   const atkBtn = document.getElementById('btnAutoAtk');
   atkBtn.classList.toggle('engaged', state.autoAtk);
-  document.getElementById('autoAtkState').textContent = state.autoAtk ? 'ON' : 'AUTO';
+  document.getElementById('autoAtkState').textContent = state.autoAtk ? t('autoOn') : t('autoOff');
 }
 
 function updateHudDynamic() {
@@ -1074,7 +1111,6 @@ function updateHudDynamic() {
 
   document.getElementById('hudZoneName').textContent = getZone(state.x, state.y).name;
 
-  // Auto-attack SVG cadence ring (circumference = 226.2)
   const prog = state.autoAtk && targetMob ? (1 - Math.max(0, state.atkTimer / Math.max(0.1, state.atkMaxCd))) : 0;
   document.getElementById('atkRingProg').style.strokeDashoffset = (226.2 * (1 - prog)).toFixed(1);
 
@@ -1087,9 +1123,11 @@ function updateHudDynamic() {
   const tf = document.getElementById('targetFrame');
   if (targetMob && !targetMob.dead) {
     tf.classList.remove('hidden');
-    document.getElementById('targetName').textContent = targetMob.def.isDummy ? 'DUMMY TREINO' : `${targetMob.isElite ? 'ELITE ' : ''}${targetMob.def.name} [${targetMob.def.lv}]`;
+    document.getElementById('targetName').textContent = targetMob.def.isDummy
+      ? t('dummyLabel')
+      : `${targetMob.isElite ? t('elitePrefix') : ''}${loc(targetMob.def.name)} [${targetMob.def.lv}]`;
     document.getElementById('targetHpFill').style.width = `${(targetMob.hp / targetMob.maxHp) * 100}%`;
-    document.getElementById('targetHpTxt').textContent = targetMob.def.isDummy ? 'TREINO' : `${targetMob.hp}/${targetMob.maxHp}`;
+    document.getElementById('targetHpTxt').textContent = targetMob.def.isDummy ? t('training') : `${targetMob.hp}/${targetMob.maxHp}`;
   } else tf.classList.add('hidden');
 }
 
@@ -1103,12 +1141,10 @@ const mmCtx = mmCanvas.getContext('2d');
 const portraitCanvas = document.getElementById('portraitCanvas');
 const portCtx = portraitCanvas.getContext('2d');
 
-let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.1;
+let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.08;
 
 function renderPortrait() {
-  portCtx.clearRect(0, 0, 42, 42);
-  portCtx.fillStyle = '#0c1421'; portCtx.fillRect(0, 0, 42, 42);
-  drawModularCharacter(portCtx, state.char, 21, 43, { scale: 1.55, dir: 'down', moving: false, time: 0 });
+  drawHeroPortrait(portCtx, state.char);
 }
 
 const keys = {};
@@ -1143,9 +1179,9 @@ function resetJoy() {
   joyActive = false; joyPid = null; joyTid = null; joyDx = 0; joyDy = 0;
   joyKnob.style.transform = 'translate(0px, 0px)';
 }
-joyZone.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); const t = e.changedTouches[0]; if (t) { joyActive = true; joyTid = t.identifier; updateJoy(t.clientX, t.clientY); } }, { passive: false });
-window.addEventListener('touchmove', e => { if (!joyActive || joyTid === null) return; for (const t of e.changedTouches) if (t.identifier === joyTid) { updateJoy(t.clientX, t.clientY); break; } }, { passive: true });
-window.addEventListener('touchend', e => { if (joyTid === null) return; for (const t of e.changedTouches) if (t.identifier === joyTid) resetJoy(); });
+joyZone.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); const tc = e.changedTouches[0]; if (tc) { joyActive = true; joyTid = tc.identifier; updateJoy(tc.clientX, tc.clientY); } }, { passive: false });
+window.addEventListener('touchmove', e => { if (!joyActive || joyTid === null) return; for (const tc of e.changedTouches) if (tc.identifier === joyTid) { updateJoy(tc.clientX, tc.clientY); break; } }, { passive: true });
+window.addEventListener('touchend', e => { if (joyTid === null) return; for (const tc of e.changedTouches) if (tc.identifier === joyTid) resetJoy(); });
 window.addEventListener('touchcancel', resetJoy);
 
 joyZone.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.stopPropagation(); joyActive = true; joyPid = e.pointerId; updateJoy(e.clientX, e.clientY); });
@@ -1153,20 +1189,19 @@ window.addEventListener('pointermove', e => { if (joyActive && e.pointerId === j
 window.addEventListener('pointerup', e => { if (e.pointerId === joyPid) resetJoy(); });
 window.addEventListener('pointercancel', e => { if (e.pointerId === joyPid) resetJoy(); });
 
-// Tap on Map: Interact NPC / Lock Target + Auto-Attack / Walk to Tile
 function handleWorldTap(clientX, clientY) {
   const r = worldCanvas.getBoundingClientRect();
   const wx = ((clientX - r.left - r.width / 2) / zoom + camX) / TILE;
   const wy = ((clientY - r.top - r.height / 2) / zoom + camY) / TILE;
 
   for (const npc of NPCS) {
-    if (Math.hypot(wx - npc.x, wy - npc.y) <= 1.25) {
+    if (Math.hypot(wx - npc.x, wy - npc.y) <= 1.3) {
       if (Math.hypot(state.x - npc.x, state.y - npc.y) <= 3.0) interactNpc(npc);
       else state.moveTarget = { x: npc.x, y: npc.y + 0.9, npc };
       return;
     }
   }
-  let best = null, bestD = 1.4;
+  let best = null, bestD = 1.45;
   for (const m of mobs) {
     if (m.dead) continue;
     const d = Math.hypot(wx - m.x, wy - m.y);
@@ -1176,16 +1211,16 @@ function handleWorldTap(clientX, clientY) {
     targetMob = best;
     state.autoAtk = true;
     state.moveTarget = null;
-    addRing(best.x * TILE, best.y * TILE, 24, '#ff384c');
+    addRing(best.x * TILE, best.y * TILE, 26, '#e8434f');
     updateHud();
     return;
   }
   if (isWalkable(wx, wy)) {
     state.moveTarget = { x: wx, y: wy };
-    addRing(wx * TILE, wy * TILE, 14, '#46c8f0');
+    addRing(wx * TILE, wy * TILE, 14, '#e3a73b');
   }
 }
-worldCanvas.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; if (t) handleWorldTap(t.clientX, t.clientY); }, { passive: false });
+worldCanvas.addEventListener('touchstart', e => { e.preventDefault(); const tc = e.changedTouches[0]; if (tc) handleWorldTap(tc.clientX, tc.clientY); }, { passive: false });
 worldCanvas.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; handleWorldTap(e.clientX, e.clientY); });
 
 function toggleAutoAtk() {
@@ -1197,10 +1232,10 @@ function toggleAutoAtk() {
       targetMob = m;
       state.autoAtk = true;
       state.moveTarget = null;
-      addRing(m.x * TILE, m.y * TILE, 24, '#ff384c');
+      addRing(m.x * TILE, m.y * TILE, 26, '#e8434f');
     } else {
       state.autoAtk = false;
-      showToast('NENHUM INIMIGO POR PERTO');
+      showToast(t('noEnemyNear'));
     }
   }
   updateHud();
@@ -1219,12 +1254,22 @@ document.getElementById('btnOpenBag').addEventListener('click', openBagDrawer);
 document.getElementById('btnOpenBounties').addEventListener('click', openBountiesDrawer);
 document.getElementById('btnOpenStats').addEventListener('click', openStatsDrawer);
 document.getElementById('btnOpenSys').addEventListener('click', openSysDrawer);
-document.getElementById('btnRecall').addEventListener('click', () => {
-  state.x = 16.5; state.y = 33.0; state.moveTarget = null; targetMob = null; state.autoAtk = false;
-  addRing(state.x * TILE, state.y * TILE, 42, '#46c8f0');
-  showToast('TELETRANSPORTADO PARA O POSTO AETHER-01');
-  updateHud();
+document.getElementById('btnRecall').addEventListener('click', warpHome);
+document.getElementById('tutorialCard').addEventListener('click', () => { tutExpanded = !tutExpanded; updateHud(); });
+
+document.getElementById('btnToggleLog').addEventListener('click', () => {
+  logOpen = !logOpen;
+  document.getElementById('logPopover').classList.toggle('hidden', !logOpen);
+  if (logOpen) {
+    document.getElementById('logUnreadDot').classList.add('hidden');
+    renderLogFeed();
+  }
 });
+document.getElementById('btnCloseLog').addEventListener('click', () => {
+  logOpen = false;
+  document.getElementById('logPopover').classList.add('hidden');
+});
+
 document.querySelectorAll('.wpn-btn').forEach(b => b.addEventListener('click', () => {
   state.weaponMode = b.dataset.weapon;
   playSfx('loot'); saveGame(); updateHud();
@@ -1286,7 +1331,6 @@ function updateWorld(dt) {
       if (Math.hypot(state.x - ox, state.y - oy) < 0.004) state.moveTarget = null;
     }
   } else if (state.autoAtk && targetMob && !targetMob.dead) {
-    // Auto-close to weapon range when Auto-Attack is engaged!
     const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
     const dx = targetMob.x - state.x, dy = targetMob.y - state.y, dist = Math.hypot(dx, dy);
     if (dist > wDef.range * 0.92) {
@@ -1297,12 +1341,10 @@ function updateWorld(dt) {
 
   state.walkPhase = state.moving ? state.walkPhase + dt * 9.5 : 0;
 
-  // Tutorial Step 0 proximity check (reach Console)
   if (!state.tutorial.done && state.tutorial.step === 0 && Math.hypot(state.x - 16.5, state.y - 29.5) <= 2.4) {
     advanceTutorial(1);
   }
 
-  // Dedicated Auto-Attack Execution
   if (targetMob && targetMob.dead) targetMob = null;
   if (state.autoAtk && targetMob && state.atkTimer <= 0) {
     const wDef = WEAPONS[state.weaponMode] || WEAPONS.melee;
@@ -1318,8 +1360,8 @@ function updateWorld(dt) {
       if (state.weaponMode === 'melee') {
         playSfx('hit');
         const ang = Math.atan2(dy, dx);
-        addArc(state.x * TILE + Math.cos(ang) * 14, state.y * TILE + Math.sin(ang) * 14, ang, col, 28);
-        addBurst(targetMob.x * TILE, targetMob.y * TILE, col, 6, 0);
+        addArc(state.x * TILE + Math.cos(ang) * 16, state.y * TILE + Math.sin(ang) * 16, ang, col, 30);
+        addBurst(targetMob.x * TILE, targetMob.y * TILE - 10, col, 7, 0);
         damageMob(targetMob, getAtk(), false);
       } else {
         playSfx('shoot');
@@ -1328,30 +1370,32 @@ function updateWorld(dt) {
     }
   }
 
-  // Autonomous Turrets
   for (let i = turrets.length - 1; i >= 0; i--) {
-    const t = turrets[i]; t.life -= dt; t.fireTimer -= dt;
-    if (t.life <= 0) { turrets.splice(i, 1); continue; }
-    if (t.fireTimer <= 0) {
-      const tgt = mobs.find(m => !m.dead && !m.def.isDummy && Math.hypot(m.x - t.x, m.y - t.y) <= 5.8);
-      if (tgt) { t.fireTimer = 0.72; projectiles.push({ fromHero: true, x: t.x, y: t.y, target: tgt, speed: 14, color: '#3ce0ff', dmg: t.dmg, isSkill: false }); }
-      else t.fireTimer = 0.3;
+    const tr = turrets[i]; tr.life -= dt; tr.fireTimer -= dt;
+    if (tr.life <= 0) { turrets.splice(i, 1); continue; }
+    if (tr.fireTimer <= 0) {
+      const tgt = mobs.find(m => !m.dead && !m.def.isDummy && Math.hypot(m.x - tr.x, m.y - tr.y) <= 5.8);
+      if (tgt) { tr.fireTimer = 0.72; projectiles.push({ fromHero: true, x: tr.x, y: tr.y, target: tgt, speed: 14, color: '#4cd4c0', dmg: tr.dmg, isSkill: false }); }
+      else tr.fireTimer = 0.3;
     }
   }
 
-  // Auto-pickup loots
   for (let i = loots.length - 1; i >= 0; i--) {
     const l = loots[i]; l.life -= dt;
     if (l.life <= 0) { loots.splice(i, 1); continue; }
     if (Math.hypot(l.x - state.x, l.y - state.y) <= 1.2) {
       playSfx('loot');
-      if (l.kind === 'pot') { state.pots[l.pot]++; addFloat(state.x * TILE, state.y * TILE - 24, `+1 ${l.pot.toUpperCase()}`, '#9ef0ff', 10); }
-      else if (state.bag.length < 24) { state.bag.push({ id: l.gearId, plus: 0 }); showToast(`LOOT: ${GEAR_DB[l.gearId].name}`); addLog(`Apanhaste [${GEAR_DB[l.gearId].name}].`, '#ffd46b'); }
+      if (l.kind === 'pot') { state.pots[l.pot]++; addFloat(state.x * TILE, state.y * TILE - 32, `+1 ${l.pot.toUpperCase()}`, '#9ef5e8', 10); }
+      else if (state.bag.length < 24) {
+        state.bag.push({ id: l.gearId, plus: 0 });
+        const nm = loc(GEAR_DB[l.gearId].name);
+        showToast(t('lootToast', { name: nm }));
+        addLog(t('lootLog', { name: nm }), '#f2c972');
+      }
       loots.splice(i, 1); saveGame(); updateHud();
     }
   }
 
-  // Update Mobs
   const heroSafe = isSafeZone(Math.floor(state.x), Math.floor(state.y));
   for (const m of mobs) {
     if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
@@ -1373,7 +1417,7 @@ function updateWorld(dt) {
       if (m.telegraph) {
         m.telegraph.timer -= dt;
         if (m.telegraph.timer <= 0) {
-          addRing(m.telegraph.x * TILE, m.telegraph.y * TILE, m.telegraph.r * TILE, '#e06bff');
+          addRing(m.telegraph.x * TILE, m.telegraph.y * TILE, m.telegraph.r * TILE, '#f08e35');
           if (Math.hypot(state.x - m.telegraph.x, state.y - m.telegraph.y) <= m.telegraph.r) damageHero(m.def.atk * 1.45);
           m.telegraph = null;
         }
@@ -1382,19 +1426,20 @@ function updateWorld(dt) {
         if (m.bossAoeTimer <= 0) {
           m.bossAoeTimer = 5.2;
           m.telegraph = { x: state.x, y: state.y, r: m.def.isBoss ? 2.3 : 1.7, timer: 1.35, maxTimer: 1.35 };
-          addFloat(m.x * TILE, m.y * TILE - 34, 'ATAQUE AREA!', '#f0a6ff', 10);
+          addFloat(m.x * TILE, m.y * TILE - 44, t('aoeWarn'), '#ff965a', 10);
         }
       }
     }
 
     if (!heroSafe && dHero <= m.def.aggro && dHome < 10) {
-      const stopD = m.def.ranged ? 3.5 : 1.1;
+      m.facingLeft = state.x < m.x;
+      const stopD = m.def.ranged ? 3.5 : 1.15;
       if (dHero > stopD) {
         const nx = m.x + ((state.x - m.x) / dHero) * m.def.spd * spdMult * dt;
         const ny = m.y + ((state.y - m.y) / dHero) * m.def.spd * spdMult * dt;
         if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; m.movePhase += dt * 8.5; }
       }
-      if (dHero <= (m.def.ranged ? 5.0 : 1.4) && m.atkTimer <= 0) {
+      if (dHero <= (m.def.ranged ? 5.0 : 1.45) && m.atkTimer <= 0) {
         m.atkTimer = m.def.isBoss ? 1.25 : 1.5;
         m.lungeX = ((state.x - m.x) / (dHero || 1)) * 7; m.lungeY = ((state.y - m.y) / (dHero || 1)) * 7;
         if (m.def.ranged) projectiles.push({ fromHero: false, x: m.x, y: m.y, target: state, speed: 8, color: m.def.acc, dmg: m.def.atk });
@@ -1408,6 +1453,7 @@ function updateWorld(dt) {
         else if (Math.random() < 0.5) { const a = Math.random() * Math.PI * 2; m.wanderDir = { x: Math.cos(a), y: Math.sin(a) }; }
         else m.wanderDir = { x: 0, y: 0 };
       }
+      if (Math.abs(m.wanderDir.x) > 0.1) m.facingLeft = m.wanderDir.x < 0;
       const nx = m.x + m.wanderDir.x * m.def.spd * 0.4 * dt, ny = m.y + m.wanderDir.y * m.def.spd * 0.4 * dt;
       if (isWalkable(nx, ny) && !isSafeZone(Math.floor(nx), Math.floor(ny))) { m.x = nx; m.y = ny; if (m.wanderDir.x || m.wanderDir.y) m.movePhase += dt * 4.5; }
     }
@@ -1418,7 +1464,7 @@ function updateWorld(dt) {
     if (!p.target || p.target.dead) { projectiles.splice(i, 1); continue; }
     const dx = p.target.x - p.x, dy = p.target.y - p.y, d = Math.hypot(dx, dy);
     if (d <= 0.45) {
-      addBurst(p.target.x * TILE, p.target.y * TILE, p.color, 5, 0);
+      addBurst(p.target.x * TILE, p.target.y * TILE - 10, p.color, 6, 0);
       if (p.fromHero) damageMob(p.target, p.dmg, p.isSkill); else damageHero(p.dmg);
       projectiles.splice(i, 1);
     } else { p.x += (dx / d) * p.speed * dt; p.y += (dy / d) * p.speed * dt; }
@@ -1440,7 +1486,7 @@ function renderWorld(now) {
   if (worldCanvas.width !== w * dpr || worldCanvas.height !== h * dpr) { worldCanvas.width = w * dpr; worldCanvas.height = h * dpr; }
   wCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  wCtx.fillStyle = '#070a10'; wCtx.fillRect(0, 0, w, h);
+  wCtx.fillStyle = '#0e0f12'; wCtx.fillRect(0, 0, w, h);
   const sx = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 2 : 0;
   const sy = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 2 : 0;
 
@@ -1452,29 +1498,33 @@ function renderWorld(now) {
   const pulse = 0.5 + 0.5 * Math.sin(now * 0.004);
   const props = renderTilesAndCollectProps(wCtx, camX, camY, w, h, zoom, now);
 
-  // Tutorial Guide Arrow on Ground
+  // Subtle Bronze Quest Guide Chevron on Ground
   const tutPos = getTutorialGuideTarget();
   if (tutPos) {
     const ang = Math.atan2(tutPos.y - state.y, tutPos.x - state.x);
-    const gx = state.x * TILE + Math.cos(ang) * 34, gy = state.y * TILE + Math.sin(ang) * 34;
+    const gx = state.x * TILE + Math.cos(ang) * 38, gy = state.y * TILE + Math.sin(ang) * 38;
     wCtx.save(); wCtx.translate(gx, gy); wCtx.rotate(ang);
-    wCtx.fillStyle = '#46c8f0';
-    wCtx.beginPath(); wCtx.moveTo(8, 0); wCtx.lineTo(-5, -6); wCtx.lineTo(-5, 6); wCtx.closePath(); wCtx.fill();
+    wCtx.fillStyle = '#f0be52';
+    wCtx.strokeStyle = '#120d06'; wCtx.lineWidth = 1.4;
+    wCtx.beginPath(); wCtx.moveTo(9, 0); wCtx.lineTo(-5, -6); wCtx.lineTo(-2, 0); wCtx.lineTo(-5, 6); wCtx.closePath();
+    wCtx.fill(); wCtx.stroke();
     wCtx.restore();
   }
 
-  // Loots
+  // Ground Loots (render actual pixel-art icons!)
   for (const l of loots) {
-    const lx = l.x * TILE, ly = l.y * TILE + Math.sin(now * 0.007 + l.id) * 2;
-    wCtx.fillStyle = l.kind === 'gear' ? '#ffd46b' : '#56ccf2';
-    wCtx.strokeStyle = '#070a10'; wCtx.lineWidth = 1.5;
-    wCtx.fillRect(lx - 6, ly - 6, 12, 12); wCtx.strokeRect(lx - 6, ly - 6, 12, 12);
+    const lx = l.x * TILE, ly = l.y * TILE + Math.sin(now * 0.007 + l.id) * 2.2;
+    const iconKey = l.kind === 'pot' ? (l.pot === 'hp' ? 'hp_flask' : 'mp_flask') : 'bag';
+    const img = SPRITES.icons[iconKey];
+    wCtx.fillStyle = l.kind === 'gear' ? 'rgba(242, 201, 114, 0.25)' : 'rgba(76, 212, 192, 0.22)';
+    wCtx.beginPath(); wCtx.arc(lx, ly, 12, 0, Math.PI * 2); wCtx.fill();
+    if (img && img.complete && img.naturalWidth) wCtx.drawImage(img, lx - 10, ly - 10, 20, 20);
   }
 
-  // Depth-sorted entities
-  const items = props.map(p => ({ y: p.ty + 0.6, kind: 'prop', obj: p }));
+  // Depth-sorted entities (Y-sort props, NPCs, turrets, mobs, hero)
+  const items = props.map(p => ({ y: p.ty + 0.78, kind: 'prop', obj: p }));
   for (const n of NPCS) items.push({ y: n.y, kind: 'npc', obj: n });
-  for (const t of turrets) items.push({ y: t.y, kind: 'turret', obj: t });
+  for (const tr of turrets) items.push({ y: tr.y, kind: 'turret', obj: tr });
   for (const m of mobs) if (!m.dead) items.push({ y: m.y, kind: 'mob', obj: m });
   items.push({ y: state.y, kind: 'hero' });
   items.sort((a, b) => a.y - b.y);
@@ -1484,37 +1534,37 @@ function renderWorld(now) {
     else if (it.kind === 'npc') drawNpc(wCtx, it.obj, now);
     else if (it.kind === 'turret') {
       const tx = it.obj.x * TILE, ty = it.obj.y * TILE;
-      wCtx.fillStyle = '#3ce0ff'; wCtx.strokeStyle = '#070a10'; wCtx.lineWidth = 1.6;
-      wCtx.beginPath(); wCtx.arc(tx, ty - 4, 9, 0, Math.PI * 2); wCtx.fill(); wCtx.stroke();
+      const tImg = SPRITES.icons.sk_turret;
+      if (tImg && tImg.complete && tImg.naturalWidth) wCtx.drawImage(tImg, tx - 16, ty - 22, 32, 32);
     } else if (it.kind === 'mob') drawEnemy(wCtx, it.obj, targetMob === it.obj, now);
     else {
       drawModularCharacter(wCtx, state.char, state.x * TILE, state.y * TILE, {
-        scale: 1.05, dir: state.dir, moving: state.moving, walkPhase: state.walkPhase, time: now,
-        weaponMode: state.weaponMode, equipWeaponId: state.equip.weapon?.id,
+        scale: 1.0, dir: state.dir, moving: state.moving, walkPhase: state.walkPhase, time: now,
+        weaponMode: state.weaponMode,
         animState: state.animState, animProg: state.animDur ? 1 - state.animTimer / state.animDur : 0,
         synergy: getSynergies(), shieldOn: state.shieldTimer > 0, hurtFlash: state.hurtFlash > 0
       });
-      wCtx.font = '700 10px "Segoe UI", sans-serif'; wCtx.textAlign = 'center';
-      wCtx.fillStyle = 'rgba(0,0,0,0.8)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 31);
-      wCtx.fillStyle = '#eef7ff'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 32);
+      wCtx.font = '700 10px "Inter", system-ui, sans-serif'; wCtx.textAlign = 'center';
+      wCtx.fillStyle = 'rgba(0,0,0,0.88)'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE + 1, state.y * TILE - 41);
+      wCtx.fillStyle = '#f5e8ce'; wCtx.fillText(`${state.char.name} [${state.lv}]`, state.x * TILE, state.y * TILE - 42);
     }
   }
 
   for (const p of projectiles) {
-    wCtx.fillStyle = '#070a10'; wCtx.beginPath(); wCtx.arc(p.x * TILE, p.y * TILE, 5, 0, Math.PI * 2); wCtx.fill();
-    wCtx.fillStyle = p.color; wCtx.beginPath(); wCtx.arc(p.x * TILE, p.y * TILE, 3.5, 0, Math.PI * 2); wCtx.fill();
+    wCtx.fillStyle = '#090a0d'; wCtx.beginPath(); wCtx.arc(p.x * TILE, p.y * TILE - 8, 5, 0, Math.PI * 2); wCtx.fill();
+    wCtx.fillStyle = p.color; wCtx.beginPath(); wCtx.arc(p.x * TILE, p.y * TILE - 8, 3.5, 0, Math.PI * 2); wCtx.fill();
   }
   for (const ef of effects) {
     wCtx.globalAlpha = Math.max(0, ef.life / ef.maxLife);
-    if (ef.kind === 'ring') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 2; wCtx.beginPath(); wCtx.arc(ef.x, ef.y, ef.r, 0, Math.PI * 2); wCtx.stroke(); }
-    else if (ef.kind === 'arc') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 4; wCtx.beginPath(); wCtx.arc(ef.x, ef.y, ef.radius, ef.angle - 0.9, ef.angle + 0.9); wCtx.stroke(); }
+    if (ef.kind === 'ring') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 2.2; wCtx.beginPath(); wCtx.arc(ef.x, ef.y, ef.r, 0, Math.PI * 2); wCtx.stroke(); }
+    else if (ef.kind === 'arc') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 4.2; wCtx.beginPath(); wCtx.arc(ef.x, ef.y - 6, ef.radius, ef.angle - 0.9, ef.angle + 0.9); wCtx.stroke(); }
     else if (ef.kind === 'bolt') { wCtx.strokeStyle = ef.color; wCtx.lineWidth = 2.5; wCtx.beginPath(); wCtx.moveTo(ef.x1, ef.y1); wCtx.lineTo((ef.x1 + ef.x2) / 2 + (Math.random() - 0.5) * 14, (ef.y1 + ef.y2) / 2 + (Math.random() - 0.5) * 14); wCtx.lineTo(ef.x2, ef.y2); wCtx.stroke(); }
   }
   for (const pt of particles) { wCtx.globalAlpha = Math.max(0, pt.life / pt.maxLife); wCtx.fillStyle = pt.color; wCtx.fillRect(pt.x, pt.y, pt.size, pt.size); }
   for (const ft of floatTexts) {
     wCtx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-    wCtx.font = `700 ${ft.size}px "Courier New", monospace`; wCtx.textAlign = 'center';
-    wCtx.fillStyle = '#05070b'; wCtx.fillText(ft.text, ft.x + 1, ft.y + 1);
+    wCtx.font = `800 ${ft.size}px "JetBrains Mono", monospace`; wCtx.textAlign = 'center';
+    wCtx.fillStyle = '#080706'; wCtx.fillText(ft.text, ft.x + 1, ft.y + 1);
     wCtx.fillStyle = ft.color; wCtx.fillText(ft.text, ft.x, ft.y);
   }
   wCtx.globalAlpha = 1;
@@ -1524,28 +1574,44 @@ function renderWorld(now) {
 }
 
 // =========================================================================
-// 11. TITLE SCREEN & MODULAR CREATOR CONTROLLER
+// 11. ATMOSPHERIC TITLE SCREEN & MODULAR CREATOR CONTROLLER
 // =========================================================================
 const titleCanvas = document.getElementById('titleCanvas');
 const tCtx = titleCanvas.getContext('2d');
-const stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random() * 0.72, s: 1 + Math.random() * 2, ph: Math.random() * 6 }));
-function renderTitle(now) {
+const embers = Array.from({ length: 48 }, () => ({
+  x: Math.random(), y: Math.random(), s: 1.5 + Math.random() * 2.5,
+  vy: 0.015 + Math.random() * 0.035, ph: Math.random() * 6,
+  col: Math.random() < 0.7 ? '240,168,72' : '76,212,192'
+}));
+
+function renderTitle(dt, now) {
   const r = titleCanvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
   if (titleCanvas.width !== w * dpr || titleCanvas.height !== h * dpr) { titleCanvas.width = w * dpr; titleCanvas.height = h * dpr; }
   tCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sky = tCtx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#060a14'); sky.addColorStop(0.55, '#0d182b'); sky.addColorStop(1, '#151226');
+
+  const sky = tCtx.createRadialGradient(w * 0.5, h * 0.65, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  sky.addColorStop(0, '#261d17');
+  sky.addColorStop(0.55, '#131110');
+  sky.addColorStop(1, '#08080a');
   tCtx.fillStyle = sky; tCtx.fillRect(0, 0, w, h);
-  for (const st of stars) { tCtx.fillStyle = `rgba(210,232,255,${0.3 + 0.7 * Math.abs(Math.sin(now * 0.0012 + st.ph))})`; tCtx.fillRect(st.x * w, st.y * h, st.s, st.s); }
-  tCtx.strokeStyle = 'rgba(70,200,240,0.22)'; tCtx.lineWidth = 2;
-  tCtx.beginPath(); tCtx.ellipse(w * 0.5, h * 0.52, w * 0.48, h * 0.26, -0.14, Math.PI * 1.05, Math.PI * 1.95); tCtx.stroke();
+
+  // Subtle fractured orbital ring silhouette
+  tCtx.strokeStyle = 'rgba(186, 138, 72, 0.16)'; tCtx.lineWidth = 2;
+  tCtx.beginPath(); tCtx.ellipse(w * 0.5, h * 0.55, w * 0.44, h * 0.25, -0.14, Math.PI * 1.06, Math.PI * 1.94); tCtx.stroke();
+
+  for (const em of embers) {
+    em.y -= em.vy * dt;
+    if (em.y < -0.05) { em.y = 1.05; em.x = Math.random(); }
+    const alpha = 0.25 + 0.65 * Math.abs(Math.sin(now * 0.002 + em.ph));
+    tCtx.fillStyle = `rgba(${em.col},${alpha.toFixed(2)})`;
+    tCtx.fillRect(em.x * w + Math.sin(now * 0.001 + em.ph) * 8, em.y * h, em.s, em.s);
+  }
 }
 
 const previewCanvas = document.getElementById('previewCanvas');
 const pCtx = previewCanvas.getContext('2d');
 const DIRS = ['down', 'right', 'up', 'left'];
-const DIR_LBL = { down: 'FRENTE', right: 'DIREITA', up: 'COSTAS', left: 'ESQUERDA' };
 let prevDir = 0, prevWalk = true, prevPhase = 0;
 
 function renderPreview(dt, now) {
@@ -1553,11 +1619,14 @@ function renderPreview(dt, now) {
   const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
   if (previewCanvas.width !== w * dpr || previewCanvas.height !== h * dpr) { previewCanvas.width = w * dpr; previewCanvas.height = h * dpr; }
   pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const bg = pCtx.createRadialGradient(w * 0.5, h * 0.52, 8, w * 0.5, h * 0.52, Math.max(w, h) * 0.7);
-  bg.addColorStop(0, '#16253b'); bg.addColorStop(1, '#080c13');
+  const bg = pCtx.createRadialGradient(w * 0.5, h * 0.54, 10, w * 0.5, h * 0.54, Math.max(w, h) * 0.68);
+  bg.addColorStop(0, '#2b241d'); bg.addColorStop(1, '#0e0c0b');
   pCtx.fillStyle = bg; pCtx.fillRect(0, 0, w, h);
   if (prevWalk) prevPhase += dt * 7.5; else prevPhase = 0;
-  drawModularCharacter(pCtx, state.char, w * 0.5, h * 0.62, { scale: Math.min(2.9, Math.max(1.8, h / 66)), dir: DIRS[prevDir], moving: prevWalk, walkPhase: prevPhase, time: now, weaponMode: 'melee' });
+  drawModularCharacter(pCtx, state.char, w * 0.5, h * 0.68, {
+    scale: Math.min(2.6, Math.max(1.5, h / 72)),
+    dir: DIRS[prevDir], moving: prevWalk, walkPhase: prevPhase, time: now, weaponMode: 'melee'
+  });
 }
 
 function buildCreatorUI() {
@@ -1570,53 +1639,47 @@ function buildCreatorUI() {
     });
   };
   sw('swatchSkin', SKIN_TONES, x => x.base, state.char.skin, i => { state.char.skin = i; });
-  sw('swatchEyes', EYE_COLORS, x => x, state.char.eye, i => { state.char.eye = i; });
-  sw('swatchHair', HAIR_COLORS, x => x.base, state.char.hairColor, i => { state.char.hairColor = i; });
   sw('swatchSuit', SUIT_COLORS, x => x.base, state.char.suitColor, i => { state.char.suitColor = i; });
   sw('swatchEnergy', ENERGY_COLORS, x => x, state.char.energy, i => { state.char.energy = i; });
-
-  const hg = document.getElementById('hairStyleGrid'); hg.innerHTML = '';
-  HAIR_STYLES.forEach(hs => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm' + (state.char.hairStyle === hs.id ? ' btn-active' : '');
-    b.textContent = hs.label; b.addEventListener('click', () => { state.char.hairStyle = hs.id; refreshCreator(); }); hg.appendChild(b);
-  });
-  const sg = document.getElementById('suitStyleGrid'); sg.innerHTML = '';
-  SUIT_STYLES.forEach(ss => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm' + (state.char.suitStyle === ss.id ? ' btn-active' : '');
-    b.textContent = ss.label; b.addEventListener('click', () => { state.char.suitStyle = ss.id; refreshCreator(); }); sg.appendChild(b);
-  });
 }
 
 function refreshCreator() {
+  const dirKeys = { down: 'front', right: 'right', up: 'backDir', left: 'left' };
   document.querySelectorAll('.opt-body').forEach(b => b.classList.toggle('btn-active', b.dataset.body === state.char.body));
-  document.getElementById('previewBodyTag').textContent = state.char.body === 'female' ? 'FEMININO' : 'MASCULINO';
-  document.getElementById('previewDirLabel').textContent = DIR_LBL[DIRS[prevDir]];
+  document.getElementById('previewBodyTag').textContent = state.char.body === 'female' ? t('female') : t('male');
+  document.getElementById('previewDirLabel').textContent = t(dirKeys[DIRS[prevDir]]);
   document.getElementById('charNameInput').value = state.char.name;
   buildCreatorUI();
 }
 
 document.querySelectorAll('.opt-body').forEach(b => b.addEventListener('click', () => { state.char.body = b.dataset.body; refreshCreator(); }));
 document.querySelectorAll('.ctab').forEach(b => b.addEventListener('click', () => {
-  const t = b.dataset.tab;
-  document.querySelectorAll('.ctab').forEach(x => x.classList.toggle('btn-active', x.dataset.tab === t));
-  document.getElementById('tabBody').classList.toggle('hidden', t !== 'body');
-  document.getElementById('tabHair').classList.toggle('hidden', t !== 'hair');
-  document.getElementById('tabSuit').classList.toggle('hidden', t !== 'suit');
+  const tab = b.dataset.tab;
+  document.querySelectorAll('.ctab').forEach(x => x.classList.toggle('btn-active', x.dataset.tab === tab));
+  document.getElementById('tabBody').classList.toggle('hidden', tab !== 'body');
+  document.getElementById('tabCloak').classList.toggle('hidden', tab !== 'cloak');
+  document.getElementById('tabCore').classList.toggle('hidden', tab !== 'core');
 }));
 document.getElementById('btnRotLeft').addEventListener('click', () => { prevDir = (prevDir + 3) % 4; refreshCreator(); });
 document.getElementById('btnRotRight').addEventListener('click', () => { prevDir = (prevDir + 1) % 4; refreshCreator(); });
-document.getElementById('btnToggleWalk').addEventListener('click', e => { prevWalk = !prevWalk; e.currentTarget.textContent = prevWalk ? 'ANDAR: ON' : 'PARADO'; e.currentTarget.classList.toggle('btn-active', prevWalk); });
+document.getElementById('btnToggleWalk').addEventListener('click', e => {
+  prevWalk = !prevWalk;
+  e.currentTarget.textContent = prevWalk ? t('walkOn') : t('walkOff');
+  e.currentTarget.classList.toggle('btn-active', prevWalk);
+});
 document.getElementById('charNameInput').addEventListener('input', e => { state.char.name = e.target.value; });
 document.getElementById('btnRandomize').addEventListener('click', () => {
   state.char.body = Math.random() < 0.5 ? 'male' : 'female';
   state.char.skin = Math.floor(Math.random() * SKIN_TONES.length);
-  state.char.eye = Math.floor(Math.random() * EYE_COLORS.length);
-  state.char.hairStyle = HAIR_STYLES[Math.floor(Math.random() * HAIR_STYLES.length)].id;
-  state.char.hairColor = Math.floor(Math.random() * HAIR_COLORS.length);
-  state.char.suitStyle = SUIT_STYLES[Math.floor(Math.random() * SUIT_STYLES.length)].id;
   state.char.suitColor = Math.floor(Math.random() * SUIT_COLORS.length);
   state.char.energy = Math.floor(Math.random() * ENERGY_COLORS.length);
   refreshCreator();
+});
+
+document.getElementById('btnLangTitle').addEventListener('click', () => {
+  setLang(getLang() === 'pt' ? 'en' : 'pt');
+  applyStaticLocale();
+  showScreen('title');
 });
 
 // Router
@@ -1629,14 +1692,16 @@ function showScreen(name) {
     const has = loadGame();
     document.getElementById('btnContinue').classList.toggle('hidden', !has);
     const pill = document.getElementById('savedSummary');
-    if (has) { pill.classList.remove('hidden'); pill.textContent = `GUARDADO: ${state.char.name.toUpperCase()} // LV ${state.lv} (${state.char.body === 'female' ? 'FEMININO' : 'MASCULINO'})`; }
-    else pill.classList.add('hidden');
+    if (has) {
+      pill.classList.remove('hidden');
+      pill.textContent = `${t('savedPrefix')}: ${state.char.name.toUpperCase()} // LV ${state.lv} (${state.char.body === 'female' ? t('female') : t('male')})`;
+    } else pill.classList.add('hidden');
   } else if (name === 'creator') refreshCreator();
   else if (name === 'world') { renderPortrait(); updateHud(); }
 }
 
 async function enterFullscreenLandscape() {
-  if (window.self !== window.top) return; // never trap embedded iframes
+  if (window.self !== window.top) return;
   try {
     if (!document.fullscreenElement) {
       await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
@@ -1648,9 +1713,8 @@ async function enterFullscreenLandscape() {
 async function toggleFullscreenLandscape() {
   if (window.self !== window.top) return;
   try {
-    if (!document.fullscreenElement) {
-      await enterFullscreenLandscape();
-    } else {
+    if (!document.fullscreenElement) await enterFullscreenLandscape();
+    else {
       try { screen.orientation?.unlock?.(); } catch (_) {}
       await document.exitFullscreen?.();
     }
@@ -1672,14 +1736,19 @@ document.getElementById('btnContinue').addEventListener('click', () => {
 document.getElementById('btnBackTitle').addEventListener('click', () => showScreen('title'));
 document.getElementById('btnEnterWorld').addEventListener('click', () => {
   enterFullscreenLandscape();
-  state.char.name = (document.getElementById('charNameInput').value || '').trim() || 'Kaelen';
+  state.char.name = (document.getElementById('charNameInput').value || '').trim() || 'Aldric';
   saveGame(); camX = state.x * TILE; camY = state.y * TILE; showScreen('world');
-  addLog(`Bem-vindo a Aetherion, ${state.char.name}!`, '#46c8f0');
+  addLog(t('welcomeLog', { name: state.char.name }), '#f2c972');
 });
 
-bindStaticIcons();
+// Bootstrap
+preloadSprites(() => {
+  renderPortrait();
+  if (currentScreen === 'world') updateHud();
+});
 buildWorldMap();
 populateWorld();
+applyStaticLocale();
 showScreen('title');
 setInterval(() => { if (currentScreen === 'world') saveGame(); }, 15000);
 
@@ -1687,7 +1756,7 @@ let lastTime = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  if (currentScreen === 'title') renderTitle(now);
+  if (currentScreen === 'title') renderTitle(dt, now);
   else if (currentScreen === 'creator') renderPreview(dt, now);
   else if (currentScreen === 'world') { updateWorld(dt); renderWorld(now); }
   requestAnimationFrame(loop);

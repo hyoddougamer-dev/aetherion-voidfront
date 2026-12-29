@@ -1,14 +1,17 @@
 <!DOCTYPE html>
-<html lang="pt">
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#070a10" />
+  <meta name="theme-color" content="#141311" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>Aetherion: Voidfront</title>
-  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <title>Valkor Online</title>
+  <link rel="icon" href="./assets/icons/harness.png" type="image/png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@500;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
 
@@ -16,104 +19,89 @@
   <section id="titleScreen" class="screen">
     <canvas id="titleCanvas"></canvas>
     <div class="title-topbar">
-      <span class="badge mono">ALPHA 2.0 // LV 1-19</span>
-      <button id="btnFsTitle" type="button" class="btn btn-ghost btn-sm">FULLSCREEN</button>
+      <button id="btnLangTitle" type="button" class="btn btn-ghost btn-sm mono">PT-BR / EN</button>
+      <span id="txtBadgeAlpha" class="badge mono">ALPHA 3.0 // LV 1-19</span>
+      <button id="btnFsTitle" type="button" class="btn btn-ghost btn-sm">TELA CHEIA</button>
     </div>
     <div class="title-center">
       <div class="logo-wrap">
-        <div class="logo-kicker mono">SCIENCE-FANTASY MMO // HEAVY GRIND</div>
-        <h1 class="logo-title">AETHERION</h1>
-        <div class="logo-sub mono">VOIDFRONT</div>
+        <div id="txtLogoKicker" class="logo-kicker mono">ARCANOTECH MMORPG // LV 1-19</div>
+        <h1 class="logo-title rpg-font">VALKOR</h1>
+        <div class="logo-sub rpg-font">ONLINE</div>
       </div>
       <div class="title-actions">
-        <button id="btnContinue" type="button" class="btn btn-primary btn-lg hidden">CONTINUAR (FULLSCREEN)</button>
-        <button id="btnNewChar" type="button" class="btn btn-primary btn-lg">CRIAR PERSONAGEM</button>
+        <button id="btnContinue" type="button" class="btn btn-primary btn-lg hidden">CONTINUAR</button>
+        <button id="btnNewChar" type="button" class="btn btn-gold btn-lg">CRIAR PERSONAGEM</button>
       </div>
       <div id="savedSummary" class="saved-pill mono hidden"></div>
     </div>
   </section>
 
-  <!-- SCREEN 2: MODULAR CHARACTER CREATION -->
+  <!-- SCREEN 2: MODULAR CHARACTER CREATION (MALE & FEMALE PIXEL-ART) -->
   <section id="creatorScreen" class="screen hidden">
-    <header class="creator-header metal-panel">
+    <header class="creator-header bronze-panel">
       <div class="row gap-2">
         <button id="btnBackTitle" type="button" class="btn btn-ghost btn-sm">VOLTAR</button>
         <div>
-          <div class="hdr-title">CRIAR OPERATIVO</div>
-          <div class="mono hdr-sub">CORPO BASE MASCULINO &amp; FEMININO</div>
+          <div id="txtCreateTitle" class="hdr-title rpg-font">FORJAR SONDADOR</div>
+          <div id="txtCreateSub" class="mono hdr-sub">CORPO BASE MASCULINO &amp; FEMININO</div>
         </div>
       </div>
       <div class="row gap-1">
         <button id="btnRandomize" type="button" class="btn btn-sm">ALEATORIO</button>
-        <button id="btnEnterWorld" type="button" class="btn btn-primary btn-sm">JOGAR</button>
+        <button id="btnEnterWorld" type="button" class="btn btn-gold btn-sm">ENTRAR</button>
       </div>
     </header>
 
     <div class="creator-grid">
-      <div class="preview-col metal-panel">
+      <div class="preview-col bronze-panel">
         <div class="preview-stage well">
           <canvas id="previewCanvas"></canvas>
           <span id="previewDirLabel" class="stage-tag left mono">FRENTE</span>
           <span id="previewBodyTag" class="stage-tag right mono">MASCULINO</span>
         </div>
         <div class="row gap-1">
-          <button id="btnRotLeft" type="button" class="btn btn-sm flex-1">&lt; RODAR</button>
+          <button id="btnRotLeft" type="button" class="btn btn-sm flex-1">&lt; GIRAR</button>
           <button id="btnToggleWalk" type="button" class="btn btn-sm btn-active flex-1">ANDAR</button>
-          <button id="btnRotRight" type="button" class="btn btn-sm flex-1">RODAR &gt;</button>
+          <button id="btnRotRight" type="button" class="btn btn-sm flex-1">GIRAR &gt;</button>
         </div>
         <div class="row gap-2">
-          <label class="opt-label" for="charNameInput" style="flex-shrink:0;">NOME</label>
-          <input id="charNameInput" class="text-input" type="text" maxlength="14" value="Kaelen" placeholder="Nome" />
+          <label id="txtNameLabel" class="opt-label" for="charNameInput" style="flex-shrink:0;">NOME</label>
+          <input id="charNameInput" class="text-input" type="text" maxlength="14" value="Aldric" placeholder="Name" />
         </div>
       </div>
 
-      <div class="options-col metal-panel">
+      <div class="options-col bronze-panel">
         <div class="tab-bar-3">
-          <button type="button" data-tab="body" class="ctab btn btn-sm btn-active">1. CORPO</button>
-          <button type="button" data-tab="hair" class="ctab btn btn-sm">2. CABELO</button>
-          <button type="button" data-tab="suit" class="ctab btn btn-sm">3. TRAJE</button>
+          <button id="btnTabBody" type="button" data-tab="body" class="ctab btn btn-sm btn-active">1. CORPO</button>
+          <button id="btnTabCloak" type="button" data-tab="cloak" class="ctab btn btn-sm">2. MANTO</button>
+          <button id="btnTabCore" type="button" data-tab="core" class="ctab btn btn-sm">3. ICOR</button>
         </div>
 
         <div id="tabBody" class="scroll-y opt-pane">
           <div class="opt-group">
-            <div class="opt-label">Corpo Base</div>
+            <div id="txtBaseBody" class="opt-label">Corpo Base</div>
             <div class="grid-2">
-              <button type="button" data-body="male" class="opt-body btn btn-active">MASCULINO</button>
-              <button type="button" data-body="female" class="opt-body btn">FEMININO</button>
+              <button id="btnBodyMale" type="button" data-body="male" class="opt-body btn btn-active">MASCULINO</button>
+              <button id="btnBodyFemale" type="button" data-body="female" class="opt-body btn">FEMININO</button>
             </div>
           </div>
           <div class="opt-group">
-            <div class="opt-label">Tom de Pele</div>
+            <div id="txtSkinTone" class="opt-label">Tom de Pele</div>
             <div id="swatchSkin" class="swatch-row"></div>
           </div>
-          <div class="opt-group">
-            <div class="opt-label">Olhos / Brilho Arcano</div>
-            <div id="swatchEyes" class="swatch-row"></div>
-          </div>
         </div>
 
-        <div id="tabHair" class="scroll-y opt-pane hidden">
+        <div id="tabCloak" class="scroll-y opt-pane hidden">
           <div class="opt-group">
-            <div class="opt-label">Estilo de Cabelo</div>
-            <div id="hairStyleGrid" class="grid-3"></div>
-          </div>
-          <div class="opt-group">
-            <div class="opt-label">Cor do Cabelo</div>
-            <div id="swatchHair" class="swatch-row"></div>
-          </div>
-        </div>
-
-        <div id="tabSuit" class="scroll-y opt-pane hidden">
-          <div class="opt-group">
-            <div class="opt-label">Traje Inicial</div>
-            <div id="suitStyleGrid" class="grid-3"></div>
-          </div>
-          <div class="opt-group">
-            <div class="opt-label">Cor do Traje</div>
+            <div id="txtCloakColor" class="opt-label">Cor do Manto / Armadura</div>
             <div id="swatchSuit" class="swatch-row"></div>
           </div>
+        </div>
+
+        <div id="tabCore" class="scroll-y opt-pane hidden">
           <div class="opt-group">
-            <div class="opt-label">Cor da Energia / Runas</div>
+            <div id="txtCoreColor" class="opt-label">Cor do Nucleo de Icor</div>
             <div id="swatchEnergy" class="swatch-row"></div>
           </div>
         </div>
@@ -121,185 +109,200 @@
     </div>
   </section>
 
-  <!-- SCREEN 3: NEO-CLASSIC TIBIA / RUCOY HUD (OPTION 2 DESIGN) -->
+  <!-- SCREEN 3: VALKOR ONLINE FORGED-BRONZE MOBILE HUD -->
   <section id="worldScreen" class="screen hidden">
     <canvas id="worldCanvas"></canvas>
 
     <div class="hud-shell">
 
-      <!-- TOP BAR: LEFT SCULPTED UNIT FRAME | CENTER OBJECTIVE | RIGHT 2x2 MENU + COMPASS MINIMAP -->
+      <!-- TOP BAR: LEFT UNIT FRAME + COLLAPSIBLE QUEST | CENTER CLEAR (TARGET ONLY) | RIGHT 4-ICON STACK + CIRCULAR RADAR -->
       <div class="hud-top-row">
 
-        <!-- TOP-LEFT: SCULPTED GUNMETAL UNIT FRAME -->
+        <!-- TOP-LEFT: FORGED IRON/BRONZE UNIT FRAME -->
         <div class="hud-unit-wrap">
-          <div id="btnOpenStats" class="neo-unit-frame" title="Atributos e Maestrias">
+          <div id="btnOpenStats" class="forged-unit" title="Stats &amp; Masteries">
             <div class="portrait-crest">
               <div class="portrait-frame">
-                <canvas id="portraitCanvas" width="42" height="42"></canvas>
+                <canvas id="portraitCanvas" width="48" height="48"></canvas>
               </div>
               <div class="lv-shield mono">LV <span id="hudLv">1</span></div>
             </div>
 
             <div class="vitals-col">
-              <div class="angled-bar hp-bar">
-                <div id="hudHpFill" class="angled-fill hp-fill"></div>
+              <div class="unit-name-bar">
+                <span id="hudName" class="unit-name rpg-font">ALDRIC</span>
+              </div>
+              <div class="forged-bar hp-bar">
+                <div id="hudHpFill" class="forged-fill hp-fill"></div>
                 <span id="hudHpTxt" class="bar-num mono">120 / 120</span>
               </div>
-              <div class="angled-bar mp-bar">
-                <div id="hudMpFill" class="angled-fill mp-fill"></div>
+              <div class="forged-bar mp-bar">
+                <div id="hudMpFill" class="forged-fill mp-fill"></div>
                 <span id="hudMpTxt" class="bar-num mono">60 / 60</span>
               </div>
               <div class="xp-slim">
                 <div id="hudXpFill" class="xp-slim-fill"></div>
               </div>
               <div class="curr-bar mono">
-                <span class="curr-item"><i id="icoCoin" class="svg-ico sm"></i><b id="hudCr" class="c-gold">80</b></span>
-                <span class="curr-item"><i id="icoShard" class="svg-ico sm"></i><b id="hudFr" class="c-cyan">4</b></span>
-                <span class="curr-item"><i id="icoCore" class="svg-ico sm"></i><b id="hudNc" class="c-em">0</b></span>
-                <span id="hudName" class="unit-name-mini">Kaelen</span>
+                <span class="curr-item"><img src="./assets/icons/coin.png?v=4" class="px-ico xs" alt="" /><b id="hudCr" class="c-gold">80</b></span>
+                <span class="curr-item"><img src="./assets/icons/ichor.png?v=4" class="px-ico xs" alt="" /><b id="hudFr" class="c-ichor">4</b></span>
+                <span class="curr-item"><img src="./assets/icons/seal.png?v=4" class="px-ico xs" alt="" /><b id="hudNc" class="c-em">0</b></span>
               </div>
             </div>
           </div>
+
+          <!-- COLLAPSIBLE 1-LINE QUEST PILL (NEVER BLOCKS CENTER!) -->
+          <button id="tutorialCard" type="button" class="quest-pill hidden">
+            <span class="q-mark mono">[!]</span>
+            <span id="tutStep" class="q-step mono">1/5</span>
+            <span id="tutTitle" class="q-title">Fale com Tome</span>
+            <span id="tutDesc" class="q-desc hidden"></span>
+          </button>
+
           <div id="hudSynergies" class="synergy-row mono"></div>
         </div>
 
-        <!-- TOP-CENTER: CLEAN FLOATING OBJECTIVE & TARGET BAR -->
+        <!-- TOP-CENTER: 100% OPEN PLAYFIELD (TARGET BAR ONLY WHEN LOCKED) -->
         <div class="hud-center-col">
-          <div id="tutorialCard" class="floating-obj hidden">
-            <span id="tutStep" class="obj-gold"></span>
-            <span id="tutTitle" class="obj-gold"></span>
-            <span id="tutDesc" class="obj-txt"></span>
-          </div>
-
-          <div id="targetFrame" class="neo-target metal-panel hidden">
+          <div id="targetFrame" class="forged-target bronze-panel hidden">
             <div class="target-top">
-              <span id="targetName" class="target-name mono">ALVO</span>
+              <span id="targetName" class="target-name">TARGET</span>
               <button id="btnClearTarget" type="button" class="mini-x">X</button>
             </div>
-            <div class="angled-bar hp-bar" style="height:10px;clip-path:none;">
-              <div id="targetHpFill" class="angled-fill hp-fill"></div>
-              <span id="targetHpTxt" class="bar-num mono" style="font-size:8.5px;">50/50</span>
+            <div class="forged-bar hp-bar" style="height:10px;clip-path:none;">
+              <div id="targetHpFill" class="forged-fill hp-fill"></div>
+              <span id="targetHpTxt" class="bar-num mono" style="font-size:8.5px;">58/58</span>
             </div>
           </div>
         </div>
 
-        <!-- TOP-RIGHT: 2x2 MENU ICON GRID + SQUARE COMPASS MINIMAP -->
+        <!-- TOP-RIGHT: VERTICAL 4-ICON BRONZE MENU + CIRCULAR COMPASS RADAR -->
         <div class="hud-right-wrap">
-          <div class="menu-grid-2x2">
-            <button id="btnOpenChassis" type="button" class="neo-icon-btn" title="Exo-Chassi Modular">
-              <i id="icoMenuChip" class="svg-ico md"></i>
+          <div class="menu-col-4">
+            <button id="btnOpenChassis" type="button" class="bronze-ico-btn" title="Relic Harness">
+              <img src="./assets/icons/harness.png?v=4" class="px-ico md" alt="" />
               <span id="hudCapBadge" class="ico-badge mono">2/6</span>
             </button>
-            <button id="btnOpenBag" type="button" class="neo-icon-btn" title="Mochila e Reforja">
-              <i id="icoMenuBag" class="svg-ico md"></i>
+            <button id="btnOpenBag" type="button" class="bronze-ico-btn" title="Backpack">
+              <img src="./assets/icons/bag.png?v=4" class="px-ico md" alt="" />
               <span id="hudBagBadge" class="ico-badge mono">0</span>
             </button>
-            <button id="btnOpenBounties" type="button" class="neo-icon-btn" title="Contratos de Caca">
-              <i id="icoMenuScroll" class="svg-ico md"></i>
+            <button id="btnOpenBounties" type="button" class="bronze-ico-btn" title="Bounties">
+              <img src="./assets/icons/scroll.png?v=4" class="px-ico md" alt="" />
             </button>
-            <button id="btnOpenSys" type="button" class="neo-icon-btn" title="Opcoes e Sistema">
-              <i id="icoMenuGear" class="svg-ico md"></i>
+            <button id="btnOpenSys" type="button" class="bronze-ico-btn" title="System">
+              <img src="./assets/icons/gear.png?v=4" class="px-ico md" alt="" />
             </button>
           </div>
 
-          <div class="compass-map-wrap">
-            <div class="compass-frame">
+          <div class="radar-wrap">
+            <div class="radar-ring">
               <canvas id="minimapCanvas" width="84" height="84"></canvas>
-              <span class="cmp-lbl n mono">N</span>
-              <span class="cmp-lbl s mono">S</span>
-              <span class="cmp-lbl w mono">W</span>
-              <span class="cmp-lbl e mono">E</span>
+              <span class="rad-pip n"></span>
+              <span class="rad-pip s"></span>
+              <span class="rad-pip w"></span>
+              <span class="rad-pip e"></span>
+              <button id="btnRecall" type="button" class="radar-util bl" title="Warp Keep">
+                <img src="./assets/icons/warp.png?v=4" class="px-ico xs" alt="" />
+              </button>
+              <button id="btnFsWorld" type="button" class="radar-util br" title="Fullscreen">
+                <img src="./assets/icons/fullscreen.png?v=4" class="px-ico xs" alt="" />
+              </button>
             </div>
-            <div class="map-meta mono">
-              <span id="hudZoneName" class="map-zone">POSTO AETHER-01</span>
-            </div>
+            <div id="hudZoneName" class="radar-zone mono">BURGO DA CALDEIRA</div>
           </div>
         </div>
       </div>
 
       <!-- OPEN PLAYFIELD SPACER -->
       <div class="hud-spacer">
-        <div id="toastBanner" class="toast metal-panel mono hidden"></div>
+        <div id="toastBanner" class="toast bronze-panel mono hidden"></div>
       </div>
 
-      <!-- BOTTOM BAR: LEFT COMPASS JOYSTICK | CENTER WEAPON & FLASK HOTBAR | RIGHT SKILLS + CROSSHAIR AUTO-ATK -->
+      <!-- BOTTOM BAR: LEFT CARVED JOYSTICK | CENTER CHAT TOGGLE + FORGED HOTBAR | RIGHT CURVED SKILLS + CROSSHAIR ATK -->
       <div class="hud-bottom-row">
 
-        <!-- BOTTOM-LEFT: LOG + COMPASS-TICKED JOYSTICK -->
+        <!-- BOTTOM-LEFT: CLEAN CARVED-IRON JOYSTICK -->
         <div class="bottom-left-wrap">
-          <div id="logFeed" class="log-feed mono"></div>
-          <div id="joyZone" class="neo-joy">
-            <span class="joy-tick up"></span>
-            <span class="joy-tick dn"></span>
-            <span class="joy-tick lt"></span>
-            <span class="joy-tick rt"></span>
-            <div id="joyKnob" class="neo-joy-knob"></div>
+          <div id="joyZone" class="forged-joy">
+            <span class="joy-tri up"></span>
+            <span class="joy-tri dn"></span>
+            <span class="joy-tri lt"></span>
+            <span class="joy-tri rt"></span>
+            <div id="joyKnob" class="forged-joy-knob"></div>
           </div>
         </div>
 
-        <!-- BOTTOM-CENTER: NEO-CLASSIC WEAPON & FLASK HOTBAR (OPTION 2 SIGNATURE!) -->
-        <div class="neo-hotbar">
-          <button type="button" data-weapon="melee" class="hb-slot wpn-btn active" title="Lamina Plasma">
-            <i id="icoWpnMelee" class="svg-ico lg"></i>
-          </button>
-          <button type="button" data-weapon="ranged" class="hb-slot wpn-btn" title="Rifle Fotonico">
-            <i id="icoWpnRanged" class="svg-ico lg"></i>
-          </button>
-          <button type="button" data-weapon="arcane" class="hb-slot wpn-btn" title="Cajado Runico">
-            <i id="icoWpnArcane" class="svg-ico lg"></i>
-          </button>
+        <!-- BOTTOM-CENTER: EXPANDABLE LOG POPOVER + CHAT BUBBLE + FORGED 5-SLOT HOTBAR -->
+        <div class="bottom-center-dock">
+          <div id="logPopover" class="log-popover bronze-panel hidden">
+            <div class="log-pop-hdr">
+              <span id="txtLogTitle" class="mono">REGISTRO DE COMBATE</span>
+              <button id="btnCloseLog" type="button" class="mini-x">X</button>
+            </div>
+            <div id="logFeed" class="log-feed scroll-y mono"></div>
+          </div>
 
-          <div class="hb-sep"></div>
-
-          <button id="btnHpPot" type="button" class="hb-slot flask-slot" title="Frasco HP">
-            <i id="icoFlaskHp" class="svg-ico lg"></i>
-            <span class="hb-cnt mono">x<b id="hudHpPots">5</b></span>
-          </button>
-          <button id="btnMpPot" type="button" class="hb-slot flask-slot" title="Frasco MP">
-            <i id="icoFlaskMp" class="svg-ico lg"></i>
-            <span class="hb-cnt mono">x<b id="hudMpPots">5</b></span>
-          </button>
-
-          <div class="hb-micro-col">
-            <button id="btnRecall" type="button" class="hb-micro" title="Teletransporte Base">
-              <i id="icoWarp" class="svg-ico xs"></i>
+          <div class="dock-row">
+            <button id="btnToggleLog" type="button" class="chat-toggle-btn" title="Combat Log">
+              <img src="./assets/icons/chat.png?v=4" class="px-ico md" alt="" />
+              <span id="logUnreadDot" class="unread-dot hidden"></span>
             </button>
-            <button id="btnFsWorld" type="button" class="hb-micro" title="Fullscreen Horizontal">
-              <i id="icoFs" class="svg-ico xs"></i>
-            </button>
+
+            <div class="iron-hotbar">
+              <button type="button" data-weapon="melee" class="hb-slot wpn-btn active" title="Thermal Blade">
+                <img src="./assets/icons/sword.png?v=4" class="px-ico lg" alt="" />
+              </button>
+              <button type="button" data-weapon="ranged" class="hb-slot wpn-btn" title="Coil Crossbow">
+                <img src="./assets/icons/crossbow.png?v=4" class="px-ico lg" alt="" />
+              </button>
+              <button type="button" data-weapon="arcane" class="hb-slot wpn-btn" title="Ichor Staff">
+                <img src="./assets/icons/staff.png?v=4" class="px-ico lg" alt="" />
+              </button>
+
+              <div class="hb-sep"></div>
+
+              <button id="btnHpPot" type="button" class="hb-slot flask-slot" title="HP Flask">
+                <img src="./assets/icons/hp_flask.png?v=4" class="px-ico lg" alt="" />
+                <span class="hb-cnt mono"><b id="hudHpPots">5</b></span>
+              </button>
+              <button id="btnMpPot" type="button" class="hb-slot flask-slot" title="MP Flask">
+                <img src="./assets/icons/mp_flask.png?v=4" class="px-ico lg" alt="" />
+                <span class="hb-cnt mono"><b id="hudMpPots">5</b></span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- BOTTOM-RIGHT: L-ARC MODULAR SKILLS + GLOWING CROSSHAIR AUTO-ATTACK -->
+        <!-- BOTTOM-RIGHT: ORGANIC CURVED SKILL ARC AROUND FORGED CROSSHAIR AUTO-ATTACK -->
         <div class="bottom-right-combat">
-          <div class="combat-l-grid">
-            <div class="l-top-row">
-              <button id="btnSkill3" type="button" class="neo-skill-slot hidden" title="Skill Ativa 3">
-                <i id="icoSkill3" class="svg-ico lg"></i>
-                <span id="sk3Lbl" class="sk-mini mono">S3</span>
-                <span id="sk3Cd" class="cd-mask hidden"></span>
-              </button>
-              <button id="btnSkill2" type="button" class="neo-skill-slot hidden" title="Skill Ativa 2">
-                <i id="icoSkill2" class="svg-ico lg"></i>
-                <span id="sk2Lbl" class="sk-mini mono">S2</span>
-                <span id="sk2Cd" class="cd-mask hidden"></span>
-              </button>
-            </div>
-            <div class="l-bot-row">
-              <button id="btnSkill1" type="button" class="neo-skill-slot" title="Skill Ativa 1">
-                <i id="icoSkill1" class="svg-ico lg"></i>
-                <span id="sk1Lbl" class="sk-mini mono">ONDA</span>
-                <span id="sk1Cd" class="cd-mask hidden"></span>
-              </button>
-              <button id="btnAutoAtk" type="button" class="neo-auto-atk" title="Auto-Attack / Target">
-                <svg class="atk-ring" viewBox="0 0 80 80">
-                  <circle cx="40" cy="40" r="36" class="ring-bg" />
-                  <circle id="atkRingProg" cx="40" cy="40" r="36" class="ring-fg" />
-                </svg>
-                <i id="icoAutoAtk" class="svg-ico xl"></i>
-                <span id="autoAtkState" class="atk-state mono">AUTO</span>
-              </button>
-            </div>
+          <div class="arc-cluster">
+            <button id="btnSkill3" type="button" class="arc-skill s3 hidden" title="Skill 3">
+              <img id="imgSkill3" src="./assets/icons/sk_nova.png?v=4" class="px-ico lg" alt="" />
+              <span id="sk3Lbl" class="sk-mini mono">S3</span>
+              <span id="sk3Cd" class="cd-mask hidden"></span>
+            </button>
+
+            <button id="btnSkill2" type="button" class="arc-skill s2 hidden" title="Skill 2">
+              <img id="imgSkill2" src="./assets/icons/sk_triple.png?v=4" class="px-ico lg" alt="" />
+              <span id="sk2Lbl" class="sk-mini mono">S2</span>
+              <span id="sk2Cd" class="cd-mask hidden"></span>
+            </button>
+
+            <button id="btnSkill1" type="button" class="arc-skill s1" title="Skill 1">
+              <img id="imgSkill1" src="./assets/icons/sk_plasma.png?v=4" class="px-ico lg" alt="" />
+              <span id="sk1Lbl" class="sk-mini mono">CORTE</span>
+              <span id="sk1Cd" class="cd-mask hidden"></span>
+            </button>
+
+            <button id="btnAutoAtk" type="button" class="forged-auto-atk" title="Auto-Attack">
+              <svg class="atk-ring" viewBox="0 0 80 80">
+                <circle cx="40" cy="40" r="36" class="ring-bg" />
+                <circle id="atkRingProg" cx="40" cy="40" r="36" class="ring-fg" />
+              </svg>
+              <img src="./assets/icons/auto_atk.png?v=4" class="px-ico xl" alt="" />
+              <span id="autoAtkState" class="atk-state mono">AUTO</span>
+            </button>
           </div>
         </div>
 
@@ -308,16 +311,16 @@
 
     <!-- SLIDE-OVER DRAWER -->
     <div id="drawerBackdrop" class="drawer-backdrop hidden">
-      <aside id="drawerPanel" class="drawer metal-panel">
+      <aside id="drawerPanel" class="drawer bronze-panel">
         <div class="drawer-hdr">
-          <span id="drawerTitle" class="hdr-title">PAINEL</span>
-          <button id="btnCloseDrawer" type="button" class="btn btn-ghost btn-sm">FECHAR [X]</button>
+          <span id="drawerTitle" class="hdr-title rpg-font">PANEL</span>
+          <button id="btnCloseDrawer" type="button" class="btn btn-ghost btn-sm">FECHAR</button>
         </div>
         <div id="drawerBody" class="drawer-body scroll-y"></div>
       </aside>
     </div>
   </section>
 
-  <script type="module" src="./src/game.js?v=3"></script>
+  <script type="module" src="./src/game.js?v=4"></script>
 </body>
 </html>

@@ -1,4 +1,6 @@
-// 80x64 Connected 5-Zone Vertical Progression World (Posto Aether-01 -> Fenda do Vazio)
+// Valkor Online — 80x64 Seamless Pixel-Art Terrain & Arcanotech Landmarks (Lv 1 -> Lv 19)
+import { SPRITES } from './sprites.js';
+import { getLang } from './i18n.js';
 
 export const TILE = 40;
 export const MAP_W = 80;
@@ -18,12 +20,45 @@ export const T = {
   VOID_FLOOR: 10,
   VOID_CRACK: 11,
   VOID_WALL: 12,
-  PORTAL: 13
+  PORTAL: 13,
+  PINE: 14,
+  TURBINE: 15
 };
 
-const SOLID = new Set([T.WALL, T.CRYSTAL, T.PILLAR, T.OBSIDIAN, T.VOID_WALL]);
+const SOLID = new Set([T.WALL, T.CRYSTAL, T.PILLAR, T.OBSIDIAN, T.VOID_WALL, T.PINE, T.TURBINE]);
 
 export const map = new Uint8Array(MAP_W * MAP_H);
+
+// Hand-placed town & landmark props for Boiler Keep (Burgo da Caldeira)
+const FIXED_PROPS = [
+  // Gate Braziers
+  { tx: 15, ty: 26, sprite: 'brazier', sz: 44, light: 'fire' },
+  { tx: 18, ty: 26, sprite: 'brazier', sz: 44, light: 'fire' },
+  { tx: 15, ty: 38, sprite: 'brazier', sz: 44, light: 'fire' },
+  { tx: 18, ty: 38, sprite: 'brazier', sz: 44, light: 'fire' },
+  { tx: 10, ty: 30, sprite: 'brazier', sz: 44, light: 'fire' },
+  { tx: 23, ty: 30, sprite: 'brazier', sz: 44, light: 'fire' },
+  // Town stations beside NPCs
+  { tx: 12, ty: 31, sprite: 'well',    sz: 62, light: 'ichor' },
+  { tx: 21, ty: 31, sprite: 'forge',   sz: 64, light: 'fire' },
+  { tx: 12, ty: 36, sprite: 'crates',  sz: 54, light: null },
+  { tx: 21, ty: 36, sprite: 'crates',  sz: 54, light: null },
+  { tx: 16, ty: 27, sprite: 'obelisk', sz: 58, light: 'ichor' },
+  // Iconic fallen turbine wrecks near the roads
+  { tx: 13, ty: 20, sprite: 'turbine', sz: 78, light: null },
+  { tx: 21, ty: 16, sprite: 'turbine', sz: 78, light: null },
+  { tx: 32, ty: 27, sprite: 'turbine', sz: 82, light: null },
+  { tx: 56, ty: 27, sprite: 'turbine', sz: 84, light: null }
+];
+
+const patterns = {};
+function getPattern(ctx, key) {
+  if (patterns[key]) return patterns[key];
+  const img = SPRITES.tiles[key];
+  if (!img || !img.complete || !img.naturalWidth) return null;
+  patterns[key] = ctx.createPattern(img, 'repeat');
+  return patterns[key];
+}
 
 export function isSafeZone(tx, ty) {
   return tx >= 10 && tx <= 23 && ty >= 26 && ty <= 38;
@@ -31,11 +66,12 @@ export function isSafeZone(tx, ty) {
 
 export function getZone(x, y) {
   const tx = Math.floor(x), ty = Math.floor(y);
-  if (isSafeZone(tx, ty)) return { id: 'outpost', name: 'POSTO AETHER-01', safe: true, minLv: 1 };
-  if (y >= 46 && x >= 44) return { id: 'void', name: 'FENDA DO VAZIO [16-19]', safe: false, minLv: 16 };
-  if (x >= 48 && y < 46) return { id: 'deep', name: 'RUINAS PROFUNDAS [11-15]', safe: false, minLv: 11 };
-  if (x >= 26 && y < 46) return { id: 'ruins', name: 'RUINAS EXTERIORES [6-10]', safe: false, minLv: 6 };
-  return { id: 'glade', name: 'CLAREIRA CRISTAL [1-5]', safe: false, minLv: 1 };
+  const en = getLang() === 'en';
+  if (isSafeZone(tx, ty)) return { id: 'outpost', name: en ? 'BOILER KEEP' : 'BURGO DA CALDEIRA', safe: true, minLv: 1 };
+  if (y >= 46 && x >= 44) return { id: 'void', name: en ? 'CORE RIFT [16-19]' : 'FENDA NUCLEO [16-19]', safe: false, minLv: 16 };
+  if (x >= 48 && y < 46) return { id: 'deep', name: en ? 'TURBINE CRYPT [11-15]' : 'CRIPTA TURB. [11-15]', safe: false, minLv: 11 };
+  if (x >= 26 && y < 46) return { id: 'ruins', name: en ? 'HULL TRENCHES [6-10]' : 'VALAS CASCO [6-10]', safe: false, minLv: 6 };
+  return { id: 'glade', name: en ? 'GIRDER WOODS [1-5]' : 'MATO VIGAS [1-5]', safe: false, minLv: 1 };
 }
 
 export function buildWorldMap() {
@@ -47,7 +83,7 @@ export function buildWorldMap() {
       if (x === 0 || y === 0 || x === MAP_W - 1 || y === MAP_H - 1) {
         t = (y >= 46 && x >= 44) ? T.VOID_WALL : T.WALL;
       } else if (x >= 10 && x <= 23 && y >= 26 && y <= 38) {
-        // Posto Aether-01 (Safe Hub)
+        // Burgo da Caldeira / Boiler Keep (Safe Hub)
         const border = x === 10 || x === 23 || y === 26 || y === 38;
         const gate = (x >= 16 && x <= 17) || (y >= 31 && y <= 32);
         if (border && !gate) t = T.WALL;
@@ -55,26 +91,28 @@ export function buildWorldMap() {
         else if (x === 16 || x === 17 || y === 31 || y === 32) t = T.RUNE;
         else t = T.DECK;
       } else if (y >= 46 && x >= 44) {
-        // Zone 5: Fenda do Vazio (Lv 16-19)
+        // Zone 5: Core Rift (Lv 16-19)
         const distBoss = Math.hypot(x - 66, y - 56);
         if (distBoss < 6) t = (h % 5 === 0) ? T.VOID_CRACK : T.VOID_FLOOR;
         else if (h % 19 === 0 && Math.abs(x - 60) > 2) t = T.VOID_WALL;
         else if (h % 6 === 0) t = T.VOID_CRACK;
         else t = T.VOID_FLOOR;
       } else if (x >= 48) {
-        // Zone 4: Ruinas Profundas (Lv 11-15)
+        // Zone 4: Turbine Crypt (Lv 11-15)
         if (Math.abs(y - 31.5) <= 1.2 || (x >= 59 && x <= 61 && y >= 31)) t = T.PATH;
         else if (h % 17 === 0) t = T.OBSIDIAN;
         else t = T.DEEP_FLOOR;
       } else if (x >= 26) {
-        // Zone 3: Ruinas Exteriores (Lv 6-10)
+        // Zone 3: Hull Trenches (Lv 6-10)
         if (Math.abs(y - 31.5) <= 1.2) t = T.PATH;
         else if (h % 17 === 0) t = T.PILLAR;
         else t = T.RUINS_FLOOR;
       } else {
-        // Zone 2: Clareira de Cristal (Lv 1-5)
+        // Zone 2: Girder Woods (Lv 1-5)
         if ((x >= 16 && x <= 17 && y >= 6 && y <= 55) || (y >= 31 && y <= 32 && x >= 4 && x <= 26)) t = T.PATH;
-        else if (h % 19 === 0) t = T.CRYSTAL;
+        else if (h % 21 === 0) t = T.PINE;
+        else if (h % 29 === 0) t = T.CRYSTAL;
+        else if (h % 67 === 0) t = T.TURBINE;
         else t = T.GRASS;
       }
       map[y * MAP_W + x] = t;
@@ -88,13 +126,41 @@ export function isWalkable(x, y) {
   return !SOLID.has(map[ty * MAP_W + tx]);
 }
 
+function drawStoneWall(ctx, px, py, isRift) {
+  ctx.fillStyle = isRift ? '#15121d' : '#18191e';
+  ctx.fillRect(px, py, TILE, TILE);
+  ctx.fillStyle = isRift ? '#2a2236' : '#3a3b42';
+  ctx.fillRect(px + 1, py + 1, TILE - 2, 17);
+  ctx.fillStyle = isRift ? '#493c5e' : '#59585c';
+  ctx.fillRect(px + 1, py + 1, TILE - 2, 3);
+  ctx.fillStyle = isRift ? '#1e1929' : '#26272d';
+  ctx.fillRect(px + 1, py + 18, TILE - 2, 21);
+  // Subtle masonry mortar lines
+  ctx.fillStyle = '#0d0e12';
+  ctx.fillRect(px + 19, py + 2, 2, 15);
+  ctx.fillRect(px + 9, py + 19, 2, 19);
+  ctx.fillRect(px + 29, py + 19, 2, 19);
+  if (isRift) {
+    ctx.fillStyle = 'rgba(76, 212, 192, 0.5)';
+    ctx.fillRect(px + 10, py + 25, 20, 2);
+  } else {
+    ctx.fillStyle = 'rgba(196, 134, 62, 0.28)';
+    ctx.fillRect(px + 4, py + 16, TILE - 8, 2);
+  }
+}
+
 export function renderTilesAndCollectProps(ctx, camX, camY, w, h, zoom, now) {
-  const hw = w / (2 * zoom) + TILE;
-  const hh = h / (2 * zoom) + TILE;
+  const hw = w / (2 * zoom) + TILE * 2;
+  const hh = h / (2 * zoom) + TILE * 2;
   const x0 = Math.max(0, Math.floor((camX - hw) / TILE));
   const y0 = Math.max(0, Math.floor((camY - hh) / TILE));
   const x1 = Math.min(MAP_W - 1, Math.ceil((camX + hw) / TILE));
   const y1 = Math.min(MAP_H - 1, Math.ceil((camY + hh) / TILE));
+
+  const patCobble = getPattern(ctx, 'cobble');
+  const patMoss = getPattern(ctx, 'moss');
+  const patHull = getPattern(ctx, 'hull');
+  const patIchor = getPattern(ctx, 'ichor_stone');
 
   const pulse = 0.5 + 0.5 * Math.sin(now * 0.004);
   const props = [];
@@ -104,121 +170,148 @@ export function renderTilesAndCollectProps(ctx, camX, camY, w, h, zoom, now) {
       const t = map[ty * MAP_W + tx];
       const px = tx * TILE, py = ty * TILE;
 
-      if (t === T.GRASS || t === T.CRYSTAL) {
-        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#112627' : '#132b2c';
+      if (t === T.GRASS || t === T.CRYSTAL || t === T.PINE || t === T.TURBINE) {
+        ctx.fillStyle = patMoss || '#1e241b';
         ctx.fillRect(px, py, TILE, TILE);
-        if (((tx * 17 + ty * 31) % 7) === 0) {
-          ctx.fillStyle = '#1b3e3f';
-          ctx.fillRect(px + 9, py + 11, 3, 6);
-          ctx.fillRect(px + 24, py + 24, 3, 5);
+        if (t === T.CRYSTAL) props.push({ tx, ty, sprite: 'crystal', sz: 54, light: 'ichor' });
+        else if (t === T.PINE) props.push({ tx, ty, sprite: 'pine', sz: 68, light: null });
+        else if (t === T.TURBINE) props.push({ tx, ty, sprite: 'turbine', sz: 74, light: null });
+      } else if (t === T.PATH || t === T.DECK || t === T.RUNE || t === T.PORTAL) {
+        ctx.fillStyle = patCobble || '#262930';
+        ctx.fillRect(px, py, TILE, TILE);
+        if (t === T.RUNE) {
+          ctx.fillStyle = `rgba(218, 165, 86, ${0.08 + pulse * 0.05})`;
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        } else if (t === T.PORTAL) {
+          ctx.fillStyle = `rgba(76, 212, 192, ${0.14 + pulse * 0.14})`;
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
         }
-        if (t === T.CRYSTAL) props.push({ tx, ty, t });
-      } else if (t === T.PATH) {
-        ctx.fillStyle = '#242936';
-        ctx.fillRect(px, py, TILE, TILE);
-        ctx.strokeStyle = '#1a1f2b'; ctx.lineWidth = 1;
-        ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
-      } else if (t === T.DECK) {
-        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#182130' : '#1a2434';
-        ctx.fillRect(px, py, TILE, TILE);
-        ctx.strokeStyle = 'rgba(65, 90, 125, 0.25)'; ctx.lineWidth = 1;
-        ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
-      } else if (t === T.RUNE) {
-        ctx.fillStyle = '#182232';
-        ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = `rgba(60, 224, 255, ${0.09 + pulse * 0.08})`;
-        ctx.fillRect(px + 18, py, 4, TILE);
-        ctx.fillRect(px, py + 18, TILE, 4);
-      } else if (t === T.PORTAL) {
-        ctx.fillStyle = '#152236';
-        ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = `rgba(70, 200, 240, ${0.22 + pulse * 0.18})`;
-        ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
       } else if (t === T.WALL) {
-        ctx.fillStyle = '#0d131d'; ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = '#33435c'; ctx.fillRect(px + 1, py + 1, TILE - 2, 16);
-        ctx.fillStyle = '#475c7d'; ctx.fillRect(px + 1, py + 1, TILE - 2, 3);
-        ctx.fillStyle = '#1d2738'; ctx.fillRect(px + 1, py + 17, TILE - 2, 21);
-        ctx.fillStyle = 'rgba(60, 224, 255, 0.45)'; ctx.fillRect(px + 8, py + 24, TILE - 16, 2);
+        drawStoneWall(ctx, px, py, false);
       } else if (t === T.RUINS_FLOOR || t === T.PILLAR) {
-        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#201e2e' : '#242233';
+        ctx.fillStyle = patHull || '#262425';
         ctx.fillRect(px, py, TILE, TILE);
-        ctx.strokeStyle = '#171521'; ctx.lineWidth = 1;
-        ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
-        if (t === T.PILLAR) props.push({ tx, ty, t });
-      } else if (t === T.DEEP_FLOOR || t === T.OBSIDIAN) {
-        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#1b1a24' : '#201f2b';
-        ctx.fillRect(px, py, TILE, TILE);
-        if (((tx * 13 + ty * 29) % 11) === 0) {
-          ctx.fillStyle = 'rgba(255, 138, 54, 0.25)';
-          ctx.fillRect(px + 12, py + 18, 14, 2);
+        if (t === T.PILLAR) {
+          const isBraz = ((tx * 7 + ty * 13) % 5) === 0;
+          props.push({ tx, ty, sprite: isBraz ? 'brazier' : 'pillar', sz: isBraz ? 46 : 60, light: isBraz ? 'fire' : null });
         }
-        if (t === T.OBSIDIAN) props.push({ tx, ty, t });
+      } else if (t === T.DEEP_FLOOR || t === T.OBSIDIAN) {
+        ctx.fillStyle = patHull || '#201f23';
+        ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = 'rgba(14, 12, 18, 0.28)';
+        ctx.fillRect(px, py, TILE, TILE);
+        if (t === T.OBSIDIAN) {
+          const isOb = ((tx * 11 + ty * 3) % 3) === 0;
+          props.push({ tx, ty, sprite: isOb ? 'obelisk' : 'pillar', sz: 62, light: isOb ? 'ichor' : null });
+        }
       } else if (t === T.VOID_FLOOR || t === T.VOID_CRACK) {
-        ctx.fillStyle = '#160d21';
+        ctx.fillStyle = patIchor || '#171921';
         ctx.fillRect(px, py, TILE, TILE);
         if (t === T.VOID_CRACK) {
-          ctx.strokeStyle = `rgba(199, 125, 255, ${0.42 + pulse * 0.35})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(px + 6, py + 34); ctx.lineTo(px + 18, py + 18); ctx.lineTo(px + 32, py + 8); ctx.stroke();
+          ctx.fillStyle = `rgba(76, 212, 192, ${0.08 + pulse * 0.12})`;
+          ctx.fillRect(px, py, TILE, TILE);
         }
       } else if (t === T.VOID_WALL) {
-        ctx.fillStyle = '#0a0512'; ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = '#4c1d75'; ctx.fillRect(px + 3, py + 3, TILE - 6, 16);
-        ctx.fillStyle = '#2d1047'; ctx.fillRect(px + 3, py + 19, TILE - 6, 17);
-        ctx.fillStyle = '#e078ff'; ctx.fillRect(px + 12, py + 22, 16, 4);
+        drawStoneWall(ctx, px, py, true);
       }
     }
   }
 
-  // Animated Outpost Portal Ring
+  // Add hand-placed landmarks if within camera bounds
+  for (const fp of FIXED_PROPS) {
+    if (fp.tx >= x0 - 1 && fp.tx <= x1 + 1 && fp.ty >= y0 - 1 && fp.ty <= y1 + 1) {
+      props.push(fp);
+    }
+  }
+
+  // Town Center Relic Warp Circle (subtle forged bronze & turquoise rune circle)
   const portalCx = 17 * TILE, portalCy = 32 * TILE;
-  ctx.strokeStyle = `rgba(70, 200, 240, ${0.48 + pulse * 0.35})`;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(portalCx, portalCy, 24 + pulse * 4, 0, Math.PI * 2); ctx.stroke();
-  ctx.save(); ctx.translate(portalCx, portalCy); ctx.rotate(now * 0.0014);
-  ctx.strokeStyle = 'rgba(183, 125, 255, 0.6)'; ctx.strokeRect(-14, -14, 28, 28); ctx.restore();
+  const gRad = ctx.createRadialGradient(portalCx, portalCy, 4, portalCx, portalCy, 40);
+  gRad.addColorStop(0, `rgba(76, 212, 192, ${0.24 + pulse * 0.14})`);
+  gRad.addColorStop(1, 'rgba(76, 212, 192, 0)');
+  ctx.fillStyle = gRad;
+  ctx.beginPath(); ctx.arc(portalCx, portalCy, 40, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = `rgba(76, 212, 192, ${0.42 + pulse * 0.25})`;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(portalCx, portalCy, 22 + pulse * 2.5, 0, Math.PI * 2); ctx.stroke();
 
   return props;
 }
 
 export function drawWorldProp(ctx, p, pulse) {
-  const cx = (p.tx + 0.5) * TILE, cy = (p.ty + 0.5) * TILE;
-  if (p.t === T.CRYSTAL) {
-    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(cx, cy + 12, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `rgba(60, 224, 255, ${0.14 + pulse * 0.1})`; ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#189ec7'; ctx.strokeStyle = '#08121a'; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx + 11, cy + 10); ctx.lineTo(cx - 11, cy + 10); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#8ef4ff'; ctx.beginPath(); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx + 4, cy + 6); ctx.lineTo(cx - 4, cy + 6); ctx.closePath(); ctx.fill();
-  } else if (p.t === T.PILLAR) {
-    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(cx - 13, cy + 8, 26, 8);
-    ctx.fillStyle = '#403d59'; ctx.strokeStyle = '#090b12'; ctx.lineWidth = 1.6;
-    ctx.fillRect(cx - 11, cy - 18, 22, 30); ctx.strokeRect(cx - 11, cy - 18, 22, 30);
-    ctx.fillStyle = '#5e5a80'; ctx.fillRect(cx - 11, cy - 18, 22, 6);
-    ctx.fillStyle = '#e0a938'; ctx.fillRect(cx - 2, cy - 8, 4, 15);
-  } else {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(cx - 14, cy + 8, 28, 8);
-    ctx.fillStyle = '#2d3140'; ctx.strokeStyle = '#080a10'; ctx.lineWidth = 1.6;
-    ctx.fillRect(cx - 12, cy - 16, 24, 28); ctx.strokeRect(cx - 12, cy - 16, 24, 28);
-    ctx.fillStyle = '#ff7b36'; ctx.fillRect(cx - 3, cy - 7, 6, 12);
+  const cx = (p.tx + 0.5) * TILE;
+  const cy = (p.ty + 0.78) * TILE;
+  const sz = p.sz || 56;
+
+  // Ambient glow on ground for fire braziers / forge / ichor crystals / obelisk / well
+  if (p.light === 'fire') {
+    const r = sz * (1.25 + pulse * 0.16);
+    const grad = ctx.createRadialGradient(cx, cy - sz * 0.35, 2, cx, cy - sz * 0.2, r);
+    grad.addColorStop(0, `rgba(255, 162, 54, ${0.26 + pulse * 0.1})`);
+    grad.addColorStop(1, 'rgba(255, 120, 20, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(cx, cy - sz * 0.2, r, 0, Math.PI * 2); ctx.fill();
+  } else if (p.light === 'ichor') {
+    const r = sz * (1.1 + pulse * 0.12);
+    const grad = ctx.createRadialGradient(cx, cy - sz * 0.3, 2, cx, cy - sz * 0.2, r);
+    grad.addColorStop(0, `rgba(76, 212, 192, ${0.2 + pulse * 0.1})`);
+    grad.addColorStop(1, 'rgba(76, 212, 192, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(cx, cy - sz * 0.2, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, sz * 0.36, sz * 0.15, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = SPRITES.props[p.sprite];
+  if (img && img.complete && img.naturalWidth) {
+    ctx.drawImage(img, Math.round(cx - sz / 2), Math.round(cy - sz * 0.88), sz, sz);
   }
 }
 
 export function renderMinimap(mmCtx, mmCanvas, player, mobs) {
-  const sw = mmCanvas.width / MAP_W, sh = mmCanvas.height / MAP_H;
-  mmCtx.fillStyle = '#112627'; mmCtx.fillRect(0, 0, mmCanvas.width, mmCanvas.height);
-  mmCtx.fillStyle = '#222030'; mmCtx.fillRect(26 * sw, 0, 22 * sw, 46 * sh);
-  mmCtx.fillStyle = '#1c1b26'; mmCtx.fillRect(48 * sw, 0, 32 * sw, 46 * sh);
-  mmCtx.fillStyle = '#221036'; mmCtx.fillRect(44 * sw, 46 * sh, 36 * sw, 18 * sh);
-  mmCtx.fillStyle = '#1d3652'; mmCtx.fillRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
-  mmCtx.strokeStyle = '#46c8f0'; mmCtx.lineWidth = 1; mmCtx.strokeRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
+  const w = mmCanvas.width, h = mmCanvas.height;
+  const sw = w / MAP_W, sh = h / MAP_H;
 
+  mmCtx.clearRect(0, 0, w, h);
+  mmCtx.save();
+  // Circular bronze radar mask
+  mmCtx.beginPath();
+  mmCtx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+  mmCtx.clip();
+
+  // Gritty biome palette on radar
+  mmCtx.fillStyle = '#21291e'; mmCtx.fillRect(0, 0, w, h); // Girder Woods
+  mmCtx.fillStyle = '#2a2626'; mmCtx.fillRect(26 * sw, 0, 22 * sw, 46 * sh); // Hull Trenches
+  mmCtx.fillStyle = '#212026'; mmCtx.fillRect(48 * sw, 0, 32 * sw, 46 * sh); // Turbine Crypt
+  mmCtx.fillStyle = '#18242a'; mmCtx.fillRect(44 * sw, 46 * sh, 36 * sw, 18 * sh); // Core Rift
+
+  // Roads
+  mmCtx.fillStyle = '#3d3c3a';
+  mmCtx.fillRect(16 * sw, 6 * sh, 2 * sw, 50 * sh);
+  mmCtx.fillRect(4 * sw, 31 * sh, 57 * sw, 2 * sh);
+
+  // Boiler Keep Safe Hub
+  mmCtx.fillStyle = '#3a3c42'; mmCtx.fillRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
+  mmCtx.strokeStyle = '#c49a52'; mmCtx.lineWidth = 1.2; mmCtx.strokeRect(10 * sw, 26 * sh, 14 * sw, 13 * sh);
+
+  // Boss pips (amber gold)
   for (const m of mobs) {
     if (!m.dead && m.def.isBoss) {
-      mmCtx.fillStyle = '#ffd46b';
-      mmCtx.fillRect(m.x * sw - 2, m.y * sh - 2, 4, 4);
+      mmCtx.fillStyle = '#f0b848';
+      mmCtx.beginPath(); mmCtx.arc(m.x * sw, m.y * sh, 2.4, 0, Math.PI * 2); mmCtx.fill();
     }
   }
+
+  // Player dot (bright turquoise-white)
   mmCtx.fillStyle = '#ffffff';
-  mmCtx.fillRect(player.x * sw - 2, player.y * sh - 2, 4, 4);
+  mmCtx.beginPath(); mmCtx.arc(player.x * sw, player.y * sh, 2.8, 0, Math.PI * 2); mmCtx.fill();
+  mmCtx.strokeStyle = '#4cd4c0'; mmCtx.lineWidth = 1;
+  mmCtx.beginPath(); mmCtx.arc(player.x * sw, player.y * sh, 4, 0, Math.PI * 2); mmCtx.stroke();
+
+  mmCtx.restore();
 }

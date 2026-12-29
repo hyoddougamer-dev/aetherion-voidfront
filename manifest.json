@@ -1,18 +1,22 @@
 {
-  "name": "Aetherion: Voidfront",
-  "short_name": "Aetherion",
-  "description": "Science-Fantasy 2D Top-Down MMO — Heavy Grind & Modular Vertical Progression",
-  "start_url": "./",
+  "name": "Valkor Online",
+  "short_name": "Valkor",
+  "description": "Arcanotech 2D Top-Down MMORPG (Lv 1-19 Heavy Grind & Modular Relic Progression)",
+  "start_url": "./index.html",
   "display": "fullscreen",
   "orientation": "landscape",
-  "background_color": "#070a10",
-  "theme_color": "#070a10",
+  "background_color": "#0c0d10",
+  "theme_color": "#141311",
   "icons": [
+    {
+      "src": "./assets/icons/harness.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
     {
       "src": "./icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }
