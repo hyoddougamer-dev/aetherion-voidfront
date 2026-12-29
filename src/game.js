@@ -6,6 +6,7 @@ import {
 } from './data.js';
 import { drawModularCharacter, drawEnemy, drawNpc } from './character.js';
 import { TILE, buildWorldMap, isWalkable, isSafeZone, getZone, renderTilesAndCollectProps, drawWorldProp, renderMinimap } from './world.js';
+import { ICONS } from './icons.js';
 
 // =========================================================================
 // 1. STATE & PERSISTENCE
@@ -938,12 +939,21 @@ function openStatsDrawer() {
 
 function openSysDrawer() {
   openDrawer('SISTEMA', `
-    <button id="btnSysEditChar" type="button" class="btn btn-primary">EDITAR APARENCIA (CORPO/CABELO)</button>
+    <button id="btnSysFs" type="button" class="btn btn-primary">FULLSCREEN HORIZONTAL</button>
+    <button id="btnSysRecall" type="button" class="btn">TELETRANSPORTE PARA A BASE</button>
+    <button id="btnSysEditChar" type="button" class="btn">EDITAR APARENCIA (CORPO/CABELO)</button>
     <button id="btnSysSound" type="button" class="btn">SOM: ${soundOn ? 'LIGADO' : 'DESLIGADO'}</button>
     <button id="btnSysSave" type="button" class="btn">GUARDAR AGORA</button>
     <button id="btnSysTitle" type="button" class="btn">VOLTAR AO ECRA INICIAL</button>
     <button id="btnSysReset" type="button" class="btn btn-danger">APAGAR SAVE E RECOMECAR</button>
   `, body => {
+    body.querySelector('#btnSysFs').addEventListener('click', () => { toggleFullscreenLandscape(); closeDrawer(); });
+    body.querySelector('#btnSysRecall').addEventListener('click', () => {
+      state.x = 16.5; state.y = 33.0; state.moveTarget = null; targetMob = null; state.autoAtk = false;
+      addRing(state.x * TILE, state.y * TILE, 42, '#46c8f0');
+      showToast('TELETRANSPORTADO PARA O POSTO AETHER-01');
+      updateHud(); closeDrawer();
+    });
     body.querySelector('#btnSysEditChar').addEventListener('click', () => { closeDrawer(); showScreen('creator'); });
     body.querySelector('#btnSysSound').addEventListener('click', () => { soundOn = !soundOn; openSysDrawer(); });
     body.querySelector('#btnSysSave').addEventListener('click', () => { saveGame(); showToast('PROGRESSO GUARDADO'); closeDrawer(); });
@@ -970,11 +980,35 @@ function interactNpc(npc) {
 }
 
 // =========================================================================
-// 8. HUD SYNC
+// 8. HUD SYNC (OPTION 2: NEO-CLASSIC TIBIA / RUCOY RPG CHROME)
 // =========================================================================
+function bindStaticIcons() {
+  const map = {
+    icoCoin: ICONS.coin,
+    icoShard: ICONS.shard,
+    icoCore: ICONS.core,
+    icoMenuChip: ICONS.chip,
+    icoMenuBag: ICONS.bag,
+    icoMenuScroll: ICONS.scroll,
+    icoMenuGear: ICONS.gear,
+    icoWpnMelee: ICONS.sword,
+    icoWpnRanged: ICONS.rifle,
+    icoWpnArcane: ICONS.staff,
+    icoFlaskHp: ICONS.hpFlask,
+    icoFlaskMp: ICONS.mpFlask,
+    icoWarp: ICONS.warp,
+    icoFs: ICONS.fullscreen,
+    icoAutoAtk: ICONS.autoAtk
+  };
+  for (const [id, svg] of Object.entries(map)) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = svg;
+  }
+}
+
 function updateHud() {
   document.getElementById('hudName').textContent = state.char.name;
-  document.getElementById('hudLv').textContent = `LV ${state.lv}`;
+  document.getElementById('hudLv').textContent = String(state.lv);
   document.getElementById('hudCr').textContent = state.cr;
   document.getElementById('hudFr').textContent = state.fr;
   document.getElementById('hudNc').textContent = state.nc;
@@ -990,12 +1024,17 @@ function updateHud() {
   [0, 1, 2].forEach(i => {
     const btn = document.getElementById(`btnSkill${i + 1}`);
     const lbl = document.getElementById(`sk${i + 1}Lbl`);
+    const ico = document.getElementById(`icoSkill${i + 1}`);
     if (i >= unlockedAct) {
       btn.classList.add('hidden');
     } else {
       btn.classList.remove('hidden');
       const m = state.modules.activeSlots[i] ? ACTIVE_MODULES[state.modules.activeSlots[i]] : null;
       lbl.textContent = m ? m.short : 'VAZIO';
+      if (ico) {
+        ico.innerHTML = m && ICONS[m.id] ? ICONS[m.id] : ICONS.chip;
+        ico.style.opacity = m ? '1' : '0.35';
+      }
     }
   });
 
@@ -1027,9 +1066,9 @@ function updateHud() {
 function updateHudDynamic() {
   const maxHp = getMaxHp(), maxMp = getMaxMp();
   document.getElementById('hudHpFill').style.width = `${(state.hp / maxHp) * 100}%`;
-  document.getElementById('hudHpTxt').textContent = `${Math.ceil(state.hp)}/${maxHp}`;
+  document.getElementById('hudHpTxt').textContent = `${Math.ceil(state.hp)} / ${maxHp}`;
   document.getElementById('hudMpFill').style.width = `${(state.mp / maxMp) * 100}%`;
-  document.getElementById('hudMpTxt').textContent = `${Math.ceil(state.mp)}/${maxMp}`;
+  document.getElementById('hudMpTxt').textContent = `${Math.ceil(state.mp)} / ${maxMp}`;
   const xpReq = XP_TABLE[state.lv] || 1;
   document.getElementById('hudXpFill').style.width = `${state.lv >= MAX_LEVEL ? 100 : Math.min(100, (state.xp / xpReq) * 100)}%`;
 
@@ -1067,9 +1106,9 @@ const portCtx = portraitCanvas.getContext('2d');
 let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.1;
 
 function renderPortrait() {
-  portCtx.clearRect(0, 0, 36, 36);
-  portCtx.fillStyle = '#0c1421'; portCtx.fillRect(0, 0, 36, 36);
-  drawModularCharacter(portCtx, state.char, 18, 37, { scale: 1.35, dir: 'down', moving: false, time: 0 });
+  portCtx.clearRect(0, 0, 42, 42);
+  portCtx.fillStyle = '#0c1421'; portCtx.fillRect(0, 0, 42, 42);
+  drawModularCharacter(portCtx, state.char, 21, 43, { scale: 1.55, dir: 'down', moving: false, time: 0 });
 }
 
 const keys = {};
@@ -1638,6 +1677,7 @@ document.getElementById('btnEnterWorld').addEventListener('click', () => {
   addLog(`Bem-vindo a Aetherion, ${state.char.name}!`, '#46c8f0');
 });
 
+bindStaticIcons();
 buildWorldMap();
 populateWorld();
 showScreen('title');
