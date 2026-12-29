@@ -119,26 +119,27 @@ export function renderTilesAndCollectProps(ctx, camX, camY, w, h, zoom, now) {
         ctx.strokeStyle = '#1a1f2b'; ctx.lineWidth = 1;
         ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
       } else if (t === T.DECK) {
-        ctx.fillStyle = '#1c2636';
+        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#182130' : '#1a2434';
         ctx.fillRect(px, py, TILE, TILE);
-        ctx.strokeStyle = '#29384f'; ctx.lineWidth = 1;
-        ctx.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+        ctx.strokeStyle = 'rgba(65, 90, 125, 0.25)'; ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
       } else if (t === T.RUNE) {
-        ctx.fillStyle = '#1a2436';
+        ctx.fillStyle = '#182232';
         ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = `rgba(60, 224, 255, ${0.14 + pulse * 0.14})`;
-        ctx.fillRect(px + 16, py, 8, TILE);
-        ctx.fillRect(px, py + 16, TILE, 8);
+        ctx.fillStyle = `rgba(60, 224, 255, ${0.09 + pulse * 0.08})`;
+        ctx.fillRect(px + 18, py, 4, TILE);
+        ctx.fillRect(px, py + 18, TILE, 4);
       } else if (t === T.PORTAL) {
-        ctx.fillStyle = '#16253b';
+        ctx.fillStyle = '#152236';
         ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = `rgba(70, 200, 240, ${0.28 + pulse * 0.25})`;
-        ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+        ctx.fillStyle = `rgba(70, 200, 240, ${0.22 + pulse * 0.18})`;
+        ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
       } else if (t === T.WALL) {
-        ctx.fillStyle = '#0c121c'; ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = '#384963'; ctx.fillRect(px + 2, py + 2, TILE - 4, 15);
-        ctx.fillStyle = '#222f42'; ctx.fillRect(px + 2, py + 17, TILE - 4, 19);
-        ctx.fillStyle = '#3ce0ff'; ctx.fillRect(px + 6, py + 22, TILE - 12, 3);
+        ctx.fillStyle = '#0d131d'; ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = '#33435c'; ctx.fillRect(px + 1, py + 1, TILE - 2, 16);
+        ctx.fillStyle = '#475c7d'; ctx.fillRect(px + 1, py + 1, TILE - 2, 3);
+        ctx.fillStyle = '#1d2738'; ctx.fillRect(px + 1, py + 17, TILE - 2, 21);
+        ctx.fillStyle = 'rgba(60, 224, 255, 0.45)'; ctx.fillRect(px + 8, py + 24, TILE - 16, 2);
       } else if (t === T.RUINS_FLOOR || t === T.PILLAR) {
         ctx.fillStyle = (tx + ty) % 2 === 0 ? '#201e2e' : '#242233';
         ctx.fillRect(px, py, TILE, TILE);

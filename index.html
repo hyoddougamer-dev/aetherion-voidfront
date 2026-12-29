@@ -6,8 +6,9 @@
   <meta name="theme-color" content="#070a10" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Aetherion: Voidfront</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
 
@@ -15,8 +16,8 @@
   <section id="titleScreen" class="screen">
     <canvas id="titleCanvas"></canvas>
     <div class="title-topbar">
-      <span class="orient-tip mono">Roda para horizontal</span>
-      <span class="badge mono">ALPHA 1.0 // LV 1-19</span>
+      <span class="badge mono">ALPHA 1.1 // LV 1-19</span>
+      <button id="btnFsTitle" type="button" class="btn btn-ghost btn-sm">FULLSCREEN</button>
     </div>
     <div class="title-center">
       <div class="logo-wrap">
@@ -25,7 +26,7 @@
         <div class="logo-sub mono">VOIDFRONT</div>
       </div>
       <div class="title-actions">
-        <button id="btnContinue" type="button" class="btn btn-primary btn-lg hidden">CONTINUAR</button>
+        <button id="btnContinue" type="button" class="btn btn-primary btn-lg hidden">CONTINUAR (FULLSCREEN)</button>
         <button id="btnNewChar" type="button" class="btn btn-primary btn-lg">CRIAR PERSONAGEM</button>
       </div>
       <div id="savedSummary" class="saved-pill mono hidden"></div>
@@ -39,12 +40,12 @@
         <button id="btnBackTitle" type="button" class="btn btn-ghost btn-sm">VOLTAR</button>
         <div>
           <div class="hdr-title">CRIAR OPERATIVO</div>
-          <div class="mono hdr-sub">CORPO BASE MODULAR // MASCULINO &amp; FEMININO</div>
+          <div class="mono hdr-sub">CORPO BASE MASCULINO &amp; FEMININO</div>
         </div>
       </div>
-      <div class="row gap-2">
+      <div class="row gap-1">
         <button id="btnRandomize" type="button" class="btn btn-sm">ALEATORIO</button>
-        <button id="btnEnterWorld" type="button" class="btn btn-primary btn-sm">INICIAR</button>
+        <button id="btnEnterWorld" type="button" class="btn btn-primary btn-sm">JOGAR</button>
       </div>
     </header>
 
@@ -57,7 +58,7 @@
         </div>
         <div class="row gap-1">
           <button id="btnRotLeft" type="button" class="btn btn-sm flex-1">&lt; RODAR</button>
-          <button id="btnToggleWalk" type="button" class="btn btn-sm btn-active flex-1">ANDAR: ON</button>
+          <button id="btnToggleWalk" type="button" class="btn btn-sm btn-active flex-1">ANDAR</button>
           <button id="btnRotRight" type="button" class="btn btn-sm flex-1">RODAR &gt;</button>
         </div>
         <div class="row gap-2">
@@ -120,153 +121,155 @@
     </div>
   </section>
 
-  <!-- SCREEN 3: GAME WORLD (85/15 MODERN LANDSCAPE HUD) -->
+  <!-- SCREEN 3: GAME WORLD (ZERO-OVERLAP FLEXBOX HUD LAYER) -->
   <section id="worldScreen" class="screen hidden">
     <canvas id="worldCanvas"></canvas>
 
-    <!-- TOP LEFT: UNIT PLATE + SYNERGIES -->
-    <div class="hud-tl">
-      <div class="unit-plate panel" id="btnOpenStats">
-        <canvas id="portraitCanvas" width="42" height="42" class="well"></canvas>
-        <div class="unit-bars">
-          <div class="unit-top">
-            <span id="hudName" class="unit-name">Kaelen</span>
-            <span id="hudLv" class="unit-lv mono">LV 1</span>
+    <div class="hud-shell">
+      <!-- ROW 1: TOP BAR (LEFT UNIT PLATE | RIGHT COMPACT MINIMAP + ICON DOCK) -->
+      <div class="hud-top-row">
+        <div class="hud-left-stack">
+          <div class="unit-plate panel" id="btnOpenStats">
+            <canvas id="portraitCanvas" width="36" height="36" class="well"></canvas>
+            <div class="unit-bars">
+              <div class="unit-top">
+                <span id="hudName" class="unit-name">Kaelen</span>
+                <span id="hudLv" class="unit-lv mono">LV 1</span>
+              </div>
+              <div class="bar-track hp-track">
+                <div id="hudHpFill" class="bar-fill hp-fill"></div>
+                <span id="hudHpTxt" class="bar-txt mono">120/120</span>
+              </div>
+              <div class="bar-track mp-track">
+                <div id="hudMpFill" class="bar-fill mp-fill"></div>
+                <span id="hudMpTxt" class="bar-txt mono">60/60</span>
+              </div>
+              <div class="bar-track xp-track">
+                <div id="hudXpFill" class="bar-fill xp-fill"></div>
+              </div>
+            </div>
           </div>
-          <div class="bar-track hp-track">
-            <div id="hudHpFill" class="bar-fill hp-fill"></div>
-            <span id="hudHpTxt" class="bar-txt mono">120/120</span>
+          <div class="currency-row mono">
+            <span class="curr-pill cr">CR <b id="hudCr">80</b></span>
+            <span class="curr-pill fr">FR <b id="hudFr">4</b></span>
+            <span class="curr-pill nc">NC <b id="hudNc">0</b></span>
           </div>
-          <div class="bar-track mp-track">
-            <div id="hudMpFill" class="bar-fill mp-fill"></div>
-            <span id="hudMpTxt" class="bar-txt mono">60/60</span>
-          </div>
-          <div class="bar-track xp-track">
-            <div id="hudXpFill" class="bar-fill xp-fill"></div>
-          </div>
-        </div>
-      </div>
-      <div class="currency-row mono">
-        <span class="curr-pill cr">CR <b id="hudCr">80</b></span>
-        <span class="curr-pill fr">FR <b id="hudFr">4</b></span>
-        <span class="curr-pill nc">NC <b id="hudNc">0</b></span>
-      </div>
-      <div id="hudSynergies" class="synergy-row mono"></div>
-    </div>
-
-    <!-- TOP CENTER: TUTORIAL BANNER / TARGET FRAME -->
-    <div class="hud-tc">
-      <div id="tutorialCard" class="tut-card panel hidden">
-        <div class="tut-top">
-          <span id="tutStep" class="mono tut-step">TUTORIAL 1/5</span>
-          <span id="tutTitle" class="tut-title">Despertar</span>
-        </div>
-        <div id="tutDesc" class="tut-desc">Caminha ate a Consola do Posto Aether-01.</div>
-      </div>
-
-      <div id="targetFrame" class="target-card panel hidden">
-        <div class="target-top">
-          <span id="targetName" class="target-name">SLIME QUANTICO [1]</span>
-          <button id="btnClearTarget" type="button" class="mini-x">X</button>
-        </div>
-        <div class="bar-track hp-track" style="width:100%;height:11px;">
-          <div id="targetHpFill" class="bar-fill hp-fill"></div>
-          <span id="targetHpTxt" class="bar-txt mono">50/50</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- TOP RIGHT: MINIMAP + CLEAN SIDEBAR TRIGGERS -->
-    <div class="hud-tr">
-      <div class="nav-btns">
-        <button id="btnOpenChassis" type="button" class="hud-btn tech-accent">
-          <span>CHASSI</span><small id="hudCapBadge" class="mono">2/6</small>
-        </button>
-        <button id="btnOpenBag" type="button" class="hud-btn">
-          <span>MOCHILA</span><small id="hudBagBadge" class="mono">0</small>
-        </button>
-        <button id="btnOpenBounties" type="button" class="hud-btn">
-          <span>CONTRATOS</span>
-        </button>
-        <button id="btnOpenSys" type="button" class="hud-btn">
-          <span>MENU</span>
-        </button>
-      </div>
-      <div class="minimap-box panel">
-        <canvas id="minimapCanvas" width="92" height="72"></canvas>
-        <div class="minimap-foot">
-          <span id="hudZoneName" class="mono zone-lbl">POSTO AETHER-01</span>
-          <button id="btnRecall" type="button" class="recall-btn mono">BASE</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- BOTTOM LEFT: LOG FEED + JOYSTICK -->
-    <div id="logFeed" class="log-feed mono"></div>
-    <div id="joyZone">
-      <div id="joyKnob"></div>
-    </div>
-
-    <!-- BOTTOM RIGHT: DEDICATED AUTO-ATTACK + WEAPON SWITCH + MODULAR SKILLS + FLASKS -->
-    <div class="hud-br">
-      <!-- Left sub-column: Flasks + Active Skill 3 (Lv 13) -->
-      <div class="ctrl-col">
-        <button id="btnSkill3" type="button" class="skill-btn locked" title="Desbloqueia Lv 13">
-          <span class="sk-slot mono">S3</span>
-          <span id="sk3Lbl" class="sk-name mono">LV 13</span>
-          <span id="sk3Cd" class="cd-mask hidden"></span>
-        </button>
-        <div class="row gap-1">
-          <button id="btnHpPot" type="button" class="flask-btn hp-flask">
-            <span class="mono fl-tag">HP</span>
-            <span id="hudHpPots" class="mono fl-cnt">5</span>
-          </button>
-          <button id="btnMpPot" type="button" class="flask-btn mp-flask">
-            <span class="mono fl-tag">MP</span>
-            <span id="hudMpPots" class="mono fl-cnt">5</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Right sub-column: 3-Weapon Bar + Skill 1 & 2 + BIG AUTO-ATTACK BUTTON -->
-      <div class="ctrl-col align-end">
-        <div class="weapon-bar panel">
-          <button type="button" data-weapon="melee" class="wpn-btn active">LAMINA</button>
-          <button type="button" data-weapon="ranged" class="wpn-btn">RIFLE</button>
-          <button type="button" data-weapon="arcane" class="wpn-btn">ARCANO</button>
+          <div id="hudSynergies" class="synergy-row mono"></div>
         </div>
 
-        <div class="row gap-2 align-end">
-          <div class="ctrl-col">
-            <button id="btnSkill2" type="button" class="skill-btn locked" title="Desbloqueia Lv 6">
-              <span class="sk-slot mono">S2</span>
-              <span id="sk2Lbl" class="sk-name mono">LV 6</span>
-              <span id="sk2Cd" class="cd-mask hidden"></span>
+        <div class="hud-right-stack">
+          <div class="icon-dock panel">
+            <button id="btnOpenChassis" type="button" class="dock-btn tech-accent" title="Exo-Chassi">
+              <span class="dock-k mono">MOD</span><small id="hudCapBadge" class="mono">2/6</small>
             </button>
-            <button id="btnSkill1" type="button" class="skill-btn tech-accent">
-              <span class="sk-slot mono">S1</span>
-              <span id="sk1Lbl" class="sk-name mono">ONDA</span>
-              <span id="sk1Cd" class="cd-mask hidden"></span>
+            <button id="btnOpenBag" type="button" class="dock-btn" title="Mochila">
+              <span class="dock-k mono">BAG</span><small id="hudBagBadge" class="mono">0</small>
+            </button>
+            <button id="btnOpenBounties" type="button" class="dock-btn" title="Contratos">
+              <span class="dock-k mono">QST</span><small class="mono">LV</small>
+            </button>
+            <button id="btnFsWorld" type="button" class="dock-btn" title="Fullscreen Horizontal">
+              <span class="dock-k mono">FS</span><small class="mono">HD</small>
+            </button>
+            <button id="btnOpenSys" type="button" class="dock-btn" title="Menu">
+              <span class="dock-k mono">SYS</span><small class="mono">...</small>
             </button>
           </div>
+          <div class="minimap-box panel">
+            <canvas id="minimapCanvas" width="84" height="58"></canvas>
+            <div class="minimap-foot">
+              <span id="hudZoneName" class="mono zone-lbl">POSTO AETHER-01</span>
+              <button id="btnRecall" type="button" class="recall-btn mono">BASE</button>
+            </div>
+          </div>
+        </div>
+      </div>
 
-          <!-- DEDICATED RUCOY-STYLE AUTO-ATTACK / TARGET BUTTON -->
-          <button id="btnAutoAtk" type="button" class="auto-atk-btn">
-            <svg class="atk-ring" viewBox="0 0 80 80">
-              <circle cx="40" cy="40" r="36" class="ring-bg" />
-              <circle id="atkRingProg" cx="40" cy="40" r="36" class="ring-fg" />
-            </svg>
-            <span class="atk-main mono">ATK</span>
-            <span id="autoAtkState" class="atk-sub mono">AUTO</span>
-          </button>
+      <!-- ROW 2: NON-OVERLAPPING INFO STRIP (SLIM TUTORIAL + TARGET BAR) -->
+      <div class="hud-mid-strip">
+        <div id="tutorialCard" class="tut-bar panel hidden">
+          <span id="tutStep" class="mono tut-step">TUT 1/5</span>
+          <span id="tutTitle" class="tut-title">Despertar:</span>
+          <span id="tutDesc" class="tut-desc">Caminha ate a Consola.</span>
+        </div>
+
+        <div id="targetFrame" class="target-card panel hidden">
+          <div class="target-top">
+            <span id="targetName" class="target-name">ALVO</span>
+            <button id="btnClearTarget" type="button" class="mini-x">X</button>
+          </div>
+          <div class="bar-track hp-track" style="width:100%;height:10px;">
+            <div id="targetHpFill" class="bar-fill hp-fill"></div>
+            <span id="targetHpTxt" class="bar-txt mono">50/50</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SPACER: 100% OPEN PLAYABLE MAP -->
+      <div class="hud-spacer">
+        <div id="toastBanner" class="toast panel mono hidden"></div>
+      </div>
+
+      <!-- ROW 3: BOTTOM THUMB CONTROLS (LEFT JOYSTICK | RIGHT COMBAT CLUSTER) -->
+      <div class="hud-bottom-row">
+        <div class="bottom-left-wrap">
+          <div id="logFeed" class="log-feed mono"></div>
+          <div id="joyZone">
+            <div id="joyKnob"></div>
+          </div>
+        </div>
+
+        <div class="bottom-right-wrap">
+          <div class="weapon-bar panel">
+            <button type="button" data-weapon="melee" class="wpn-btn active">LAM</button>
+            <button type="button" data-weapon="ranged" class="wpn-btn">RFL</button>
+            <button type="button" data-weapon="arcane" class="wpn-btn">ARC</button>
+          </div>
+
+          <div class="combat-row">
+            <div class="flask-col">
+              <button id="btnHpPot" type="button" class="flask-btn hp-flask">
+                <span class="mono fl-tag">HP</span>
+                <span id="hudHpPots" class="mono fl-cnt">5</span>
+              </button>
+              <button id="btnMpPot" type="button" class="flask-btn mp-flask">
+                <span class="mono fl-tag">MP</span>
+                <span id="hudMpPots" class="mono fl-cnt">5</span>
+              </button>
+            </div>
+
+            <div class="skills-col">
+              <button id="btnSkill3" type="button" class="skill-btn hidden">
+                <span class="sk-slot mono">S3</span>
+                <span id="sk3Lbl" class="sk-name mono">S3</span>
+                <span id="sk3Cd" class="cd-mask hidden"></span>
+              </button>
+              <button id="btnSkill2" type="button" class="skill-btn hidden">
+                <span class="sk-slot mono">S2</span>
+                <span id="sk2Lbl" class="sk-name mono">S2</span>
+                <span id="sk2Cd" class="cd-mask hidden"></span>
+              </button>
+              <button id="btnSkill1" type="button" class="skill-btn tech-accent">
+                <span class="sk-slot mono">S1</span>
+                <span id="sk1Lbl" class="sk-name mono">ONDA</span>
+                <span id="sk1Cd" class="cd-mask hidden"></span>
+              </button>
+            </div>
+
+            <button id="btnAutoAtk" type="button" class="auto-atk-btn">
+              <svg class="atk-ring" viewBox="0 0 80 80">
+                <circle cx="40" cy="40" r="36" class="ring-bg" />
+                <circle id="atkRingProg" cx="40" cy="40" r="36" class="ring-fg" />
+              </svg>
+              <span class="atk-main mono">ATK</span>
+              <span id="autoAtkState" class="atk-sub mono">AUTO</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- TOAST -->
-    <div id="toastBanner" class="toast panel mono hidden"></div>
-
-    <!-- SLIDE-OVER DRAWER (RIGHT SIDE — WORLD REMAINS VISIBLE!) -->
+    <!-- SLIDE-OVER DRAWER -->
     <div id="drawerBackdrop" class="drawer-backdrop hidden">
       <aside id="drawerPanel" class="drawer panel">
         <div class="drawer-hdr">
@@ -278,6 +281,6 @@
     </div>
   </section>
 
-  <script type="module" src="./src/game.js"></script>
+  <script type="module" src="./src/game.js?v=2"></script>
 </body>
 </html>

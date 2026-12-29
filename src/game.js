@@ -985,16 +985,15 @@ function updateHud() {
 
   document.querySelectorAll('.wpn-btn').forEach(b => b.classList.toggle('active', b.dataset.weapon === state.weaponMode));
 
-  // Skill buttons unlock state
+  // Skill buttons: hide locked slots completely so Lv 1 HUD stays ultra-clean!
   const unlockedAct = getUnlockedActiveSlots(state.lv);
   [0, 1, 2].forEach(i => {
     const btn = document.getElementById(`btnSkill${i + 1}`);
     const lbl = document.getElementById(`sk${i + 1}Lbl`);
     if (i >= unlockedAct) {
-      btn.classList.add('locked');
-      lbl.textContent = `LV ${ACTIVE_SLOT_LEVELS[i]}`;
+      btn.classList.add('hidden');
     } else {
-      btn.classList.remove('locked');
+      btn.classList.remove('hidden');
       const m = state.modules.activeSlots[i] ? ACTIVE_MODULES[state.modules.activeSlots[i]] : null;
       lbl.textContent = m ? m.short : 'VAZIO';
     }
@@ -1014,8 +1013,8 @@ function updateHud() {
   else {
     const st = TUTORIAL_STEPS[state.tutorial.step] || TUTORIAL_STEPS[0];
     tutEl.classList.remove('hidden');
-    document.getElementById('tutStep').textContent = `TUTORIAL ${state.tutorial.step + 1}/5`;
-    document.getElementById('tutTitle').textContent = st.title;
+    document.getElementById('tutStep').textContent = `TUT ${state.tutorial.step + 1}/5`;
+    document.getElementById('tutTitle').textContent = `${st.title}:`;
     document.getElementById('tutDesc').textContent = st.desc;
   }
 
@@ -1068,9 +1067,9 @@ const portCtx = portraitCanvas.getContext('2d');
 let camX = state.x * TILE, camY = state.y * TILE, zoom = 1.1;
 
 function renderPortrait() {
-  portCtx.clearRect(0, 0, 42, 42);
-  portCtx.fillStyle = '#0c1421'; portCtx.fillRect(0, 0, 42, 42);
-  drawModularCharacter(portCtx, state.char, 21, 43, { scale: 1.55, dir: 'down', moving: false, time: 0 });
+  portCtx.clearRect(0, 0, 36, 36);
+  portCtx.fillStyle = '#0c1421'; portCtx.fillRect(0, 0, 36, 36);
+  drawModularCharacter(portCtx, state.char, 18, 37, { scale: 1.35, dir: 'down', moving: false, time: 0 });
 }
 
 const keys = {};
@@ -1597,10 +1596,43 @@ function showScreen(name) {
   else if (name === 'world') { renderPortrait(); updateHud(); }
 }
 
-document.getElementById('btnNewChar').addEventListener('click', () => { state = createFreshState(); showScreen('creator'); });
-document.getElementById('btnContinue').addEventListener('click', () => { loadGame(); camX = state.x * TILE; camY = state.y * TILE; showScreen('world'); });
+async function enterFullscreenLandscape() {
+  if (window.self !== window.top) return; // never trap embedded iframes
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    }
+    await screen.orientation?.lock?.('landscape');
+  } catch (_) {}
+}
+
+async function toggleFullscreenLandscape() {
+  if (window.self !== window.top) return;
+  try {
+    if (!document.fullscreenElement) {
+      await enterFullscreenLandscape();
+    } else {
+      try { screen.orientation?.unlock?.(); } catch (_) {}
+      await document.exitFullscreen?.();
+    }
+  } catch (_) {}
+}
+
+document.getElementById('btnFsTitle').addEventListener('click', toggleFullscreenLandscape);
+document.getElementById('btnFsWorld').addEventListener('click', toggleFullscreenLandscape);
+
+document.getElementById('btnNewChar').addEventListener('click', () => {
+  enterFullscreenLandscape();
+  state = createFreshState();
+  showScreen('creator');
+});
+document.getElementById('btnContinue').addEventListener('click', () => {
+  enterFullscreenLandscape();
+  loadGame(); camX = state.x * TILE; camY = state.y * TILE; showScreen('world');
+});
 document.getElementById('btnBackTitle').addEventListener('click', () => showScreen('title'));
 document.getElementById('btnEnterWorld').addEventListener('click', () => {
+  enterFullscreenLandscape();
   state.char.name = (document.getElementById('charNameInput').value || '').trim() || 'Kaelen';
   saveGame(); camX = state.x * TILE; camY = state.y * TILE; showScreen('world');
   addLog(`Bem-vindo a Aetherion, ${state.char.name}!`, '#46c8f0');
